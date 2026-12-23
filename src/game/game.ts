@@ -12,7 +12,7 @@ import { MenuBoard } from '../world/menuBoard.ts';
 import type { MenuAction, MenuState } from '../world/menuBoard.ts';
 import { createBarrels, DustMotes, Tumbleweeds } from '../world/props.ts';
 import { createMesas, createSky } from '../world/sky.ts';
-import { createStreet } from '../world/street.ts';
+import { createStreet, floorHeightAt } from '../world/street.ts';
 import { createWorldTextures } from '../world/textures.ts';
 import { DESKTOP, PALETTE, RENDER, VISUAL_STYLES, XR } from './config.ts';
 import { createHeroTextures } from './heroTextures.ts';
@@ -62,7 +62,7 @@ export class Game {
     const sun = createSun();
     const caption = new Caption();
     this.menu = {
-      settings: this.settings, duelLabel: '', wins: 0, losses: 0, bestDraw: null, scalePending: false,
+      settings: this.settings, duelLabel: '', rival: '', wins: 0, losses: 0, bestDraw: null, scalePending: false,
     };
     this.board = new MenuBoard(textures, this.menu);
     this.input = new InputManager(this.renderer, this.camera, this.settings.gunHand);
@@ -71,17 +71,20 @@ export class Game {
       this.motes.mesh, this.particles.mesh, this.board.group, caption.mesh, this.input.rig,
     );
 
+    const colliders = [...street.colliders, ...barrels.colliders, ...this.board.colliders];
+    this.input.terrain = { obstacles: colliders, floorAt: floorHeightAt };
     this.mode = MODES[0]!.create({
       scene,
       audio: this.audio,
       input: this.input,
       particles: this.particles,
       caption,
-      colliders: [...street.colliders, ...barrels.colliders],
+      colliders,
       textures: createHeroTextures(),
       settings: this.settings,
       menu: this.menu,
       refreshMenu: () => this.board.refresh(),
+      setDaylight: (level) => (this.renderer.toneMappingExposure = RENDER.exposure * level),
     });
 
     new XrSessionButton(this.renderer, vrButton, () => VISUAL_STYLES[this.settings.visualStyle]);
@@ -163,6 +166,12 @@ export class Game {
         if (!inXr) this.resize();
         break;
       }
+      case 'rival':
+        this.mode.nextRival();
+        return;
+      case 'reload':
+        settings.quickReload = action.quick;
+        break;
       case 'hammer':
         settings.hammerMode = action.value;
         break;

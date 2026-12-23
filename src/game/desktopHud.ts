@@ -23,7 +23,8 @@ export class DesktopHud {
       this.shownHint = hint;
       this.hint.innerHTML = hint; // fixed strings from the mode, never user input
     }
-    const on = frame.engaged && (mode.gunRaised || mode.menuAvailable);
+    // With the gun up, the dot at the end of its barrel takes over from the crosshair.
+    const on = frame.engaged && mode.menuAvailable && !mode.gunRaised;
     if (on !== this.crosshairOn) {
       this.crosshairOn = on;
       this.crosshair.style.display = on ? 'block' : 'none';

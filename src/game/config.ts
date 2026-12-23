@@ -57,6 +57,9 @@ export const VISUAL_STYLES: Record<VisualStyleId, VisualStyle> = {
 
 export const DEFAULT_VISUAL_STYLE: VisualStyleId = 'subtle';
 
+/** Backlight on the outlaw. `tell` is the extra glint that keeps his hands and gun sharp. */
+export const RIM = { strength: 0.9, tell: 0.85 } as const;
+
 export const RETRO = {
   /**
    * Quantisation steps covered by the Bayer matrix at strength 1.0. At 2.4 the sky's
@@ -86,18 +89,24 @@ export const RENDER = {
 
 export const PLAYER = {
   eyeHeight: 1.68,
-  walkSpeed: 1.5,
-  /** The player can step around their mark by this much. */
-  bounds: { x: 2.2, zMin: -1.0, zMax: 2.0 },
-  leanOffset: 0.38,
-  headRadius: 0.13,
-  torsoRadius: 0.2,
+  /** Eye height when ducked: low enough to vanish behind a barrel. */
+  crouchHeight: 0.74,
+  crouchRate: 11,
+  walkSpeed: 2.4,
+  crouchSpeedFactor: 0.55,
+  /** Wide enough to reach the boardwalk posts on either side. */
+  bounds: { x: 5.75, zMin: -3.2, zMax: 2.0 },
+  /** Kept between the player and anything solid when walking. */
+  bodyRadius: 0.24,
+  leanOffset: 0.42,
 } as const;
 
 export const DESKTOP = {
   mouseSensitivity: 0.0021,
   drawTime: 0.2,
   fov: { idle: 62, steady: 30, duel: 40 },
+  /** Aim dot radius: rendered pixels at least, and a share of the picture's height on big screens. */
+  aimDot: { pixels: 3, height: 1 / 260 },
 } as const;
 
 export const HOLSTER = {
@@ -109,6 +118,8 @@ export const HOLSTER = {
   exitRadius: 0.21,
   /** ...and must come back within this one to count as returned. */
   enterRadius: 0.16,
+  /** Cartridge pouch on the belt, on the off-hand side towards the front. */
+  pouch: { x: -0.17, z: -0.13, heightFraction: 0.58, radius: 0.17 },
 } as const;
 
 export type HammerMode = 'manual' | 'cockAndFire';
@@ -122,9 +133,100 @@ export const REVOLVER = {
   cockTime: 0.16,
   /** Cock-and-fire: delay from trigger pull to hammer fall. */
   autoCockDelay: 0.14,
-  /** Holding the reload control repeats the step at this interval. */
-  reloadRepeat: 0.24,
-  recoil: { pitch: 0.42, back: 0.045, recover: 9 },
+  /** Quick Reload assist: time per step once started. */
+  quickReloadStep: 0.13,
+  /** Cone half-angle of a deliberate shot, in radians. */
+  spread: 0.0022,
+} as const;
+
+/** Working the gun by hand. Distances are in the gun's own space, from the palm. */
+export const RELOAD = {
+  /** How close the off hand must be to grab the ejector rod. */
+  rodReach: 0.095,
+  /** Pull needed to punch a case out, and how far back it must return to re-arm. */
+  rodStroke: 0.03,
+  rodRearm: 0.012,
+  rodTravel: 0.036,
+  /** A cartridge held this close to the open gate is thumbed in... */
+  gateReach: 0.085,
+  /** ...and the hand must back off this far, or the cylinder turn, before the next. */
+  gateRearm: 0.12,
+  /** Loose rounds palmed per trip to the pouch. */
+  handful: 3,
+  /** Desktop: minimum time between two ejects or two loads. */
+  actionTime: 0.17,
+} as const;
+
+export const FAN = {
+  /** Fastest the hammer can be fanned; also the desktop rate while F is held. */
+  interval: 0.17,
+  /** VR: the palm must sweep past the hammer this close and this fast (m/s). */
+  reach: 0.12,
+  swipeSpeed: 0.85,
+  /** ...then slow to this, or leave the area, before the next swipe counts. */
+  rearmSpeed: 0.35,
+  /** Cone half-angle in radians. At duelling distance 0.03 is about half a metre. */
+  spread: 0.026,
+} as const;
+
+/**
+ * `kick` is the visual snap of the gun and never affects aim. `climb` really moves the
+ * muzzle, so it carries over into the next shot until it settles.
+ */
+export const RECOIL = {
+  kickPitch: 0.42,
+  kickBack: 0.045,
+  /** How fast it snaps up, and how fast it drops back. */
+  kickAttack: 60,
+  kickRecover: 9,
+  fanKick: 1.3,
+  climb: 0.014,
+  fanClimb: 0.034,
+  fanDrift: 0.016,
+  climbRecover: 4.2,
+  maxClimb: 0.13,
+  haptic: { strength: 0.9, ms: 80 },
+  fanHaptic: { strength: 1, ms: 120 },
+} as const;
+
+/** Sway is in radians: 0.01 moves the point of aim 16 cm at duelling distance. */
+export const NERVE = {
+  breathPeriod: 4.4,
+  /** Calm breathing: about 1 cm of drift at the outlaw. */
+  breathSway: 0.0007,
+  /** Seconds the gun can stay raised before the arm starts to shake... */
+  steadyTime: 3.2,
+  /** ...and how long the tremor then takes to peak. */
+  buildTime: 4.5,
+  tremor: 0.0075,
+  /** Seconds to recover fully once the gun is lowered or the player is in cover. */
+  recoverTime: 1.1,
+  /** VR: barrel pitched below this (radians) counts as lowered. */
+  loweredPitch: -0.6,
+  /** Extra tremor from a wound, and from a bullet passing close. */
+  woundStress: 0.45,
+  nearMissStress: 0.35,
+  /** A miss closer to the head than this rattles the player. */
+  nearMissRange: 0.9,
+  stressDecay: 0.7,
+} as const;
+
+export const CASING = {
+  capacity: 18,
+  gravity: 9.81,
+  /** Ejection velocity in the gun's frame: right, up, back. */
+  velocity: { x: 0.42, y: -0.12, z: 0.62 },
+  scatter: 0.3,
+  spin: 19,
+  bounce: 0.42,
+  friction: 0.55,
+  bounces: 4,
+} as const;
+
+/** Things shot loose: his hat floats and spins, his revolver tumbles and clatters. */
+export const LOOSE = {
+  hat: { gravity: 5.2, lift: 2.9, push: 2.7, spin: 9, bounce: 0.18, friction: 0.5, bounces: 2 },
+  gun: { gravity: 9.81, lift: 3.1, push: 1.5, spin: 15, bounce: 0.36, friction: 0.55, bounces: 4 },
 } as const;
 
 export const BALLISTICS = {
@@ -148,31 +250,160 @@ export const DUEL = {
   /** The result stays up at least this long before a rematch can begin. */
   resultLockTime: 1.3,
   /** Nobody hit after this long: call it a draw. */
-  timeLimit: 25,
+  timeLimit: 45,
 } as const;
 
-export const OUTLAW = {
-  /** Tell start times, in seconds before the bell. */
-  tells: { breath: 1.9, twitch: 1.05, shoulder: 0.45 },
-  /** Chance that he twitches early to bait a false start. */
-  bluffChance: 0.35,
-  reactionMin: 0.34,
-  reactionMax: 0.58,
-  drawTime: 0.34,
-  aimTime: 0.38,
-  /** Gap between follow-up shots. */
-  refireMin: 0.75,
-  refireMax: 1.15,
-  firstShotAccuracy: 0.45,
-  laterShotAccuracy: 0.62,
-  /** Per consecutive player win: reaction shrinks and accuracy climbs. */
-  reactionPerWin: 0.035,
-  accuracyPerWin: 0.05,
-  maxStreakScaling: 5,
-  /** Limb hits needed to drop him. */
-  woundsToFall: 2,
-  flinchTime: 0.45,
+/**
+ * Wounds, for both sides. Head and heart end it at once. Anything else opens a bleed:
+ * rates are the share of a full life lost each second, and they add up.
+ */
+export const WOUNDS = {
+  bleed: { gut: 1 / 3.4, leg: 1 / 12, arm: 1 / 14 },
+  /** The player gets a little longer to finish it. */
+  playerBleed: { gut: 1 / 5, leg: 1 / 14, arm: 1 / 14 },
+  staggerTime: { arm: 0.5, leg: 0.75, gut: 0.85, hat: 0.4 },
+  /** Added to the outlaw's aim error (metres at the target) by each wound. */
+  aimPenalty: { arm: 0.12, leg: 0.1, gut: 0.28 },
+  /** Share of walking speed left to the player after a leg wound. */
+  limp: 0.55,
+  heartbeat: 0.62,
 } as const;
+
+/** Player hit zones, measured down from the eyes when standing; they fold up when ducked. */
+export const PLAYER_BODY = {
+  headRadius: 0.13,
+  heart: { from: 0.3, to: 0.46, radius: 0.19 },
+  gut: { from: 0.58, to: 0.76, radius: 0.19 },
+  /** Hips; a lean bends the body from here up. */
+  hipDepth: 0.92,
+  legRadius: 0.13,
+  gunHandRadius: 0.075,
+} as const;
+
+/** Behaviour every outlaw shares. What sets them apart is in OUTLAWS below. */
+export const OUTLAW = {
+  /** His hammer clicks back this long before every aimed shot: the moment to duck. */
+  cockLead: 0.24,
+  /** Time to find the player again after they step out of cover. */
+  reacquire: 0.34,
+  /** With no clear shot he waits this long, then fires at the cover itself. */
+  patience: 2.1,
+  feintTime: 0.3,
+  /** Timings vary by this fraction either way, so they are learnable but not robotic. */
+  jitter: 0.07,
+  reloadTime: 3.4,
+  /** Aim error added per m/s of player movement, in metres. */
+  movingTarget: 0.11,
+  /** He only refines his aim by this much between shots of a burst. */
+  burstSettle: 0.35,
+  strafeSpeed: 2.1,
+  /** Where he sidesteps to; the +x spot has a barrel in front of it (world/props.ts). */
+  cover: { x: 1.7, dwell: 1.15 },
+  /** He carries on facing the player at this rate. */
+  turnRate: 5,
+  /** Each full trip through the five speeds him up by this factor. */
+  gauntletSpeedup: 0.9,
+  fallTime: 0.95,
+} as const;
+
+export type PlayerZone = 'head' | 'heart' | 'gut' | 'gunHand' | 'leg';
+export type TellKind = 'breath' | 'twitch' | 'shoulder' | 'bow' | 'rock';
+
+export interface Outfit {
+  readonly coat: number;
+  readonly shirt: number;
+  readonly scarf: number;
+  readonly hat: number;
+}
+
+export interface Archetype {
+  readonly id: string;
+  readonly name: string;
+  readonly title: string;
+  /** What gives him away, in seconds before the bell. Real tells hold until it rings. */
+  readonly tells: readonly { readonly kind: TellKind; readonly at: number }[];
+  /** Short false starts, drawn from these, thrown in before the first real tell. */
+  readonly feints: readonly TellKind[];
+  readonly maxFeints: number;
+  /** Bell to moving, moving to levelled, levelled to first shot. */
+  readonly reaction: number;
+  readonly draw: number;
+  readonly firstAim: number;
+  /** Shots per burst, the gap inside a burst, and the pause between bursts. */
+  readonly burst: number;
+  readonly burstGap: number;
+  readonly pause: number;
+  /**
+   * Radius in metres that a shot can stray from its mark: `start` as the gun comes
+   * level, tightening towards `best` at `settle` per second.
+   */
+  readonly aim: { readonly start: number; readonly best: number; readonly settle: number };
+  /** How closely he follows a moving target. Low values can be sidestepped. */
+  readonly tracking: number;
+  /** Zones he shoots for, in rotation. */
+  readonly prefers: readonly PlayerZone[];
+  readonly stance: 'arm' | 'hip';
+  readonly usesCover: boolean;
+  readonly outfit: Outfit;
+}
+
+export const OUTLAWS: readonly Archetype[] = [
+  {
+    // Every tell, early and honest. Slow, and aims for the widest part of you.
+    id: 'greenhorn', name: 'Dusty Pete', title: 'the Greenhorn',
+    tells: [{ kind: 'breath', at: 2.2 }, { kind: 'twitch', at: 1.3 }, { kind: 'shoulder', at: 0.6 }],
+    feints: [], maxFeints: 0,
+    reaction: 0.62, draw: 0.48, firstAim: 0.72,
+    burst: 1, burstGap: 0, pause: 1.35,
+    aim: { start: 0.62, best: 0.26, settle: 0.7 }, tracking: 4.5,
+    prefers: ['gut', 'heart'], stance: 'arm', usesCover: false,
+    outfit: { coat: 0xb39a80, shirt: 0xc9b8a4, scarf: 0xb2402c, hat: 0x86644c },
+  },
+  {
+    // Restless fingers that lie. Goes for your gun hand, two quick at a time.
+    id: 'cardsharp', name: 'Slim Cutter', title: 'the Card Sharp',
+    tells: [{ kind: 'twitch', at: 0.95 }, { kind: 'shoulder', at: 0.4 }],
+    feints: ['twitch'], maxFeints: 3,
+    reaction: 0.5, draw: 0.38, firstAim: 0.52,
+    burst: 2, burstGap: 0.42, pause: 1.25,
+    aim: { start: 0.44, best: 0.17, settle: 0.9 }, tracking: 5.5,
+    prefers: ['gunHand', 'heart'], stance: 'arm', usesCover: false,
+    outfit: { coat: 0x5f6a62, shirt: 0xe8dcc6, scarf: 0x2f6b58, hat: 0x3f3a38 },
+  },
+  {
+    // Stone still. Bows his head as if in prayer, then takes one slow, true shot.
+    id: 'preacher', name: 'Deacon Crowe', title: 'the Preacher',
+    tells: [{ kind: 'bow', at: 1.5 }, { kind: 'breath', at: 0.8 }],
+    feints: ['breath'], maxFeints: 1,
+    reaction: 0.56, draw: 0.44, firstAim: 0.82,
+    burst: 1, burstGap: 0, pause: 1.7,
+    aim: { start: 0.34, best: 0.08, settle: 1.1 }, tracking: 3.6,
+    prefers: ['heart'], stance: 'arm', usesCover: false,
+    outfit: { coat: 0x3d3a40, shirt: 0x54505a, scarf: 0xe6dfd0, hat: 0x2b282b },
+  },
+  {
+    // Rocks on his heels and drops a shoulder for show. Fans from the hip, low and wild.
+    id: 'fanner', name: 'Mad Abel', title: 'the Fanner',
+    tells: [{ kind: 'rock', at: 1.6 }, { kind: 'shoulder', at: 0.5 }],
+    feints: ['shoulder', 'rock'], maxFeints: 2,
+    reaction: 0.46, draw: 0.34, firstAim: 0.34,
+    burst: 3, burstGap: 0.24, pause: 1.55,
+    aim: { start: 0.72, best: 0.42, settle: 0.6 }, tracking: 6.5,
+    prefers: ['leg', 'gut', 'gut'], stance: 'hip', usesCover: false,
+    outfit: { coat: 0x8a4a36, shirt: 0xcfa66a, scarf: 0xd9b23c, hat: 0x7a5a34 },
+  },
+  {
+    // Feints with everything; only the late shoulder dip is honest. Fires, takes cover, aims high.
+    id: 'regulator', name: 'Colter Kane', title: 'the Regulator',
+    tells: [{ kind: 'shoulder', at: 0.36 }],
+    feints: ['twitch', 'breath', 'bow'], maxFeints: 3,
+    reaction: 0.44, draw: 0.3, firstAim: 0.46,
+    burst: 2, burstGap: 0.5, pause: 0.95,
+    aim: { start: 0.52, best: 0.1, settle: 1.2 }, tracking: 6,
+    prefers: ['heart', 'head'], stance: 'arm', usesCover: true,
+    outfit: { coat: 0x7d8288, shirt: 0x2f3138, scarf: 0x6e1f24, hat: 0xc9b896 },
+  },
+];
 
 /** Direction from the street towards the sun: low, behind the outlaw, off to his left. */
 export const SUN_DIRECTION = [0.32, 0.36, -0.88] as const;
@@ -183,4 +414,6 @@ export const PALETTE = {
   fog: 0xdf9c66,
   zenith: 0x4c6f96,
   rim: 0xffa24d,
+  /** Glint on the outlaw's hands and revolver. */
+  tell: 0xffd9a0,
 } as const;

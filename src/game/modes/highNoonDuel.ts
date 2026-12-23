@@ -4,37 +4,23 @@ import { BELL_POSITION } from '../../world/street.ts';
 import type { SurfaceKind } from '../../world/colliders.ts';
 import { OutlawBrain } from '../ai/outlawBrain.ts';
 import { OutlawModel } from '../ai/outlawModel.ts';
-import { Ballistics, segmentCapsule, segmentSphere } from '../ballistics.ts';
+import { Ballistics } from '../ballistics.ts';
 import type { HitZone, Target, TargetHit } from '../ballistics.ts';
-import { BALLISTICS, DESKTOP, DUEL, PLAYER, REVOLVER } from '../config.ts';
+import { BALLISTICS, DESKTOP, DUEL, NERVE, OUTLAW, OUTLAWS, PLAYER, REVOLVER, WOUNDS } from '../config.ts';
+import type { Archetype, PlayerZone, TellKind } from '../config.ts';
 import { DuelRules } from '../duel/duelRules.ts';
 import type { DuelPhase } from '../duel/duelRules.ts';
+import { PLAYER_ZONES, PlayerTarget } from '../duel/playerTarget.ts';
+import { Vitals } from '../vitals.ts';
 import { GunHandler } from '../weapons/gunHandler.ts';
 import type { GameMode, ModeContext } from './registry.ts';
 
-const chest = new THREE.Vector3();
-const hips = new THREE.Vector3();
 const origin = new THREE.Vector3();
 const aim = new THREE.Vector3();
 const scratch = new THREE.Vector3();
-
-/** The player as seen by a bullet: a head, and a torso hanging beneath it. */
-class PlayerTarget implements Target {
-  readonly name = 'player';
-  readonly head = new THREE.Vector3();
-
-  intersect(a: THREE.Vector3, d: THREE.Vector3, out: TargetHit): boolean {
-    const head = segmentSphere(a, d, this.head, PLAYER.headRadius);
-    chest.copy(this.head).y -= 0.36;
-    hips.copy(this.head).y -= 0.78;
-    const torso = segmentCapsule(a, d, chest, hips, PLAYER.torsoRadius);
-    if (head < 0 && torso < 0) return false;
-    const headFirst = head >= 0 && (torso < 0 || head <= torso);
-    out.t = headFirst ? head : torso;
-    out.zone = headFirst ? 'head' : 'torso';
-    return true;
-  }
-}
+const spray = new THREE.Vector3();
+const DOWN = new THREE.Vector3(0, -1, 0);
+const passing: TargetHit = { t: 0, zone: 'heart' };
 
 const DUST: Record<SurfaceKind, readonly [number, number, number]> = {
   dirt: [0.52, 0.33, 0.18],
@@ -47,28 +33,56 @@ const DUEL_LABELS: Record<DuelPhase, string> = {
   idle: 'Start Duel', ready: 'Stand Down', steady: 'Duel On', draw: 'Duel On', foul: 'Foul', result: 'Rematch',
 };
 
-const ZONE_NAMES: Record<HitZone, string> = {
+type Ending = 'head' | 'heart' | 'disarm' | 'bled';
+
+const WIN_LINES: Record<Ending, string> = {
   head: 'Clean through the hat band',
-  torso: 'Square in the chest',
-  gunHand: 'Shot the iron from his hand',
-  limb: 'Winged him till he dropped',
-  hat: '',
+  heart: 'Square in the chest',
+  disarm: 'Shot the iron from his hand',
+  bled: 'He bled out',
 };
+
+/** How loud and how deep each movement sounds, heard from across the street. */
+const TELL_SOUNDS: Record<TellKind, { gain: number; rate: number }> = {
+  breath: { gain: 1, rate: 0.55 },
+  twitch: { gain: 0.8, rate: 1.7 },
+  shoulder: { gain: 2.2, rate: 0.8 },
+  bow: { gain: 1.2, rate: 0.65 },
+  rock: { gain: 1.6, rate: 1.05 },
+};
+
+const IDLE_HINT = '<b>Enter</b> starts the duel. Practise on the barrels: <b>C</b> or <b>scroll</b> cocks, <b>left click</b> fires, <b>F</b> fans, <b>R</b> opens the gate to reload.';
+const IDLE_HINT_QUICK = '<b>Enter</b> starts the duel. Practise on the barrels: <b>C</b> or <b>scroll</b> cocks, <b>left click</b> fires, <b>F</b> fans, <b>R</b> reloads.';
+
+const HEARTBEAT = { gain: 1.6 };
 
 export class HighNoonDuel implements GameMode {
   private readonly context: ModeContext;
   private readonly rules: DuelRules;
-  private readonly brain = new OutlawBrain();
+  private readonly brain = new OutlawBrain(OUTLAWS[0]!);
   private readonly outlaw: OutlawModel;
   private readonly player = new PlayerTarget();
+  private readonly playerVitals = new Vitals();
   private readonly gun: GunHandler;
   private readonly ballistics: Ballistics;
   /** Where the outlaw believes the player is: a beat behind, so stepping aside works. */
   private readonly tracked = new THREE.Vector3(0, PLAYER.eyeHeight, 0);
   private readonly ruleInput = { handAtHolster: false, gunDrawn: false };
-  private winningZone: HitZone = 'torso';
-  /** The player's consecutive wins. */
-  private streak = 0;
+  /** What the outlaw can see. One zone is re-checked per frame: a line of sight costs a sweep of the town. */
+  private readonly senses = {
+    visible: { head: true, heart: true, gut: true, gunHand: true, leg: true } as Record<PlayerZone, boolean>,
+    playerSpeed: 0,
+  };
+  private nextLook = 0;
+  private readonly lastHead = new THREE.Vector3(0, PLAYER.eyeHeight, 0);
+  private ending: Ending = 'heart';
+  private playerEnding: Ending = 'heart';
+  /** Climbs by one per win; wraps round the outlaws, who return quicker each lap. */
+  private rung = 0;
+  /** The outlaw's place on the ladder while he is on the street. */
+  private facing = 0;
+  private sinceBeat = 0;
+  private sinceDrip = 0;
   private verdictShown = false;
   private source: InputFrame['source'] = 'desktop';
 
@@ -76,7 +90,11 @@ export class HighNoonDuel implements GameMode {
     this.context = context;
     this.rules = new DuelRules({ onPhase: (phase) => this.enterPhase(phase), onCue: () => this.ringBell() });
     this.outlaw = new OutlawModel(context.textures);
-    this.outlaw.group.position.set(0, 0, -DUEL.distance);
+    this.outlaw.body.position.z = -DUEL.distance;
+    this.outlaw.onLand = (item, at) => {
+      if (item === 'gun') context.audio.play('clatter', at, { gain: 3 });
+      else context.audio.play('thudDirt', at, { gain: 0.6, rate: 1.6 });
+    };
     this.ballistics = new Ballistics(context.colliders, {
       onTarget: (target, zone, point, direction) => this.onTargetHit(target, zone, point, direction),
       onSurface: (kind, point, normal) => this.onSurfaceHit(kind, point, normal),
@@ -88,12 +106,13 @@ export class HighNoonDuel implements GameMode {
         this.rules.shotFired();
       },
     );
-    this.brain.onShoot = (accuracy) => this.outlawShoots(accuracy);
-    this.brain.onTell = (tell) => {
-      this.outlaw.handPosition(scratch);
-      context.audio.play('leather', scratch, tell === 'shoulder' ? { gain: 2.2, rate: 0.8 } : { gain: 1, rate: 0.55 });
+    this.brain.onShoot = (zone, error) => this.outlawShoots(zone, error);
+    this.brain.onCock = () => {
+      context.audio.play('cock', this.outlaw.handPosition(scratch), { gain: 4.5, rate: 0.86 });
     };
-    context.scene.add(this.outlaw.group, this.gun.group);
+    this.brain.onTell = (tell) => context.audio.play('leather', this.outlaw.handPosition(scratch), TELL_SOUNDS[tell]);
+    this.brain.onCollapse = () => this.outlawFalls('bled');
+    context.scene.add(this.outlaw.stage, this.gun.group);
     this.enterPhase('idle');
   }
 
@@ -106,7 +125,8 @@ export class HighNoonDuel implements GameMode {
   }
 
   get currentChamber(): number {
-    return this.gun.revolver.current;
+    const { revolver } = this.gun;
+    return revolver.gateOpen ? revolver.gateChamber : revolver.current;
   }
 
   get gunRaised(): boolean {
@@ -114,19 +134,24 @@ export class HighNoonDuel implements GameMode {
   }
 
   get hint(): string {
-    switch (this.rules.phase) {
+    const { phase } = this.rules;
+    const { quickReload } = this.context.settings;
+    if (this.gun.revolver.gateOpen && !quickReload) {
+      return '<b>X</b> ejects, <b>V</b> loads, <b>C</b> or <b>scroll</b> turns the cylinder. <b>R</b> snaps it shut.';
+    }
+    switch (phase) {
       case 'idle':
-        return '<b>Enter</b> starts the duel. The chalkboard on your left has settings. Practise on the barrels: <b>C</b> or <b>scroll</b> cocks, <b>left click</b> fires, <b>R</b> reloads.';
+        return quickReload ? IDLE_HINT_QUICK : IDLE_HINT;
       case 'ready':
         return 'Hold <b>right mouse</b> or <b>H</b> to rest your hand on the holster.';
       case 'steady':
-        return 'Keep holding. Watch his hand and shoulder. Let go when the bell rings.';
+        return 'Keep holding. Watch his hands and shoulders. Let go when the bell rings.';
       case 'draw':
-        return 'Cock with <b>C</b> or <b>scroll</b>, then <b>left click</b>. <b>A D Q E</b> to dodge.';
+        return '<b>C</b> cocks, <b>left click</b> fires, <b>F</b> fans. <b>Space</b> ducks, <b>Q E</b> lean.';
       case 'foul':
         return 'Wait for the bell before you let go.';
       case 'result':
-        return 'Hold <b>right mouse</b> or <b>H</b> for a rematch.';
+        return 'Hold <b>right mouse</b> or <b>H</b> for the next round.';
     }
   }
 
@@ -140,13 +165,30 @@ export class HighNoonDuel implements GameMode {
     this.rules.standDown();
   }
 
+  nextRival(): void {
+    this.rung = (this.rung + 1) % OUTLAWS.length;
+    const { phase } = this.rules;
+    if (phase === 'idle' || phase === 'ready') this.enterPhase(phase);
+    else this.showRival(); // steps in once this round is cleared away
+  }
+
+  private get rival(): Archetype {
+    return OUTLAWS[this.facing % OUTLAWS.length]!;
+  }
+
+  private showRival(): void {
+    this.context.menu.rival = OUTLAWS[this.rung % OUTLAWS.length]!.name;
+    this.context.refreshMenu();
+  }
+
   update(frame: InputFrame, dt: number, triggerIsClick: boolean): void {
     if (frame.source !== this.source) {
       this.source = frame.source;
       this.describe();
     }
-    this.player.head.copy(frame.headPosition);
-    this.tracked.lerp(frame.headPosition, 1 - Math.exp(-7 * dt));
+    this.player.follow(frame, this.gun.drawn);
+    this.tracked.lerp(frame.headPosition, 1 - Math.exp(-this.rival.tracking * dt));
+    this.look(frame, dt);
     this.gun.update(frame, dt, triggerIsClick);
     this.ruleInput.handAtHolster = frame.handAtHolster;
     this.ruleInput.gunDrawn = this.gun.drawn;
@@ -155,9 +197,50 @@ export class HighNoonDuel implements GameMode {
       this.verdictShown = true;
       this.describe();
     }
-    this.brain.update(dt);
-    this.outlaw.update(this.brain.expression, dt);
+    this.bleed(dt);
+    this.brain.update(dt, this.senses);
+    this.outlaw.update(this.brain.expression, dt, this.tracked.x, this.tracked.z);
     this.ballistics.update(dt);
+  }
+
+  /** Refreshes one line of sight from the outlaw to the player, and his read on their movement. */
+  private look(frame: InputFrame, dt: number): void {
+    const { senses, player } = this;
+    if (dt > 0) {
+      const speed = Math.min(4, this.lastHead.distanceTo(frame.headPosition) / dt);
+      senses.playerSpeed += (speed - senses.playerSpeed) * (1 - Math.exp(-8 * dt));
+      this.lastHead.copy(frame.headPosition);
+    }
+    const zone = PLAYER_ZONES[this.nextLook]!;
+    this.nextLook = (this.nextLook + 1) % PLAYER_ZONES.length;
+    if (zone === 'gunHand' && !player.gunOut) senses.visible.gunHand = false;
+    else {
+      const { x, kneel } = this.brain.expression;
+      origin.set(x, 1.45 - kneel * 0.45, -DUEL.distance + 0.5);
+      senses.visible[zone] = this.ballistics.sightline(origin, player.centre(zone, aim));
+    }
+    this.gun.sheltered = !senses.visible.head && !senses.visible.heart;
+  }
+
+  /** Blood loss on both sides: the light fades and the heart pounds for the player, he just drips. */
+  private bleed(dt: number): void {
+    const { audio, input, particles, setDaylight } = this.context;
+    const mine = this.playerVitals;
+    if (this.rules.phase === 'draw' && mine.bleeding) {
+      if (mine.update(dt)) this.playerFalls('bled');
+      setDaylight(0.4 + 0.6 * mine.blood);
+      this.sinceBeat += dt;
+      if (this.sinceBeat > WOUNDS.heartbeat * (0.6 + 0.4 * mine.blood)) {
+        this.sinceBeat = 0;
+        audio.play('heartbeat', this.player.head, HEARTBEAT);
+        input.pulse('off', 0.35, 40);
+      }
+    }
+    this.sinceDrip += dt;
+    if (this.brain.vitals.bleeding && this.brain.vitals.blood > 0 && this.sinceDrip > 0.45) {
+      this.sinceDrip = 0;
+      particles.dust(this.outlaw.bellyPosition(scratch), DOWN, 0.22, 0.03, 0.02, 2);
+    }
   }
 
   private enterPhase(phase: DuelPhase): void {
@@ -167,9 +250,15 @@ export class HighNoonDuel implements GameMode {
       case 'idle':
       case 'ready':
         // Also the landing point after a foul or a finished round: both start fresh.
+        this.facing = this.rung;
+        this.brain.become(this.rival, OUTLAW.gauntletSpeedup ** Math.floor(this.facing / OUTLAWS.length));
         this.brain.reset();
-        this.brain.streak = this.streak;
+        this.outlaw.dress(this.rival.outfit);
         this.outlaw.reset();
+        this.playerVitals.reset();
+        this.context.input.pace = 1;
+        this.context.setDaylight(1);
+        this.showRival();
         this.ballistics.clear();
         this.gun.reset();
         break;
@@ -198,17 +287,24 @@ export class HighNoonDuel implements GameMode {
 
   private settle(): void {
     const { menu } = this.context;
+    this.playerVitals.reset();
+    this.context.input.pace = 1;
     if (this.rules.outcome === 'win') {
+      this.context.setDaylight(1);
       menu.wins++;
-      this.streak++;
+      this.rung = this.facing + 1;
+      this.showRival();
       menu.bestDraw = Math.min(menu.bestDraw ?? Infinity, this.rules.decidedAt);
     } else if (this.rules.outcome === 'lose') {
+      this.context.setDaylight(0.55);
       menu.losses++;
-      this.streak = 0;
       this.brain.win();
       this.context.input.pulse('gun', 1, 350);
       this.context.input.pulse('off', 1, 350);
-    } else this.brain.win();
+    } else {
+      this.context.setDaylight(1);
+      this.brain.win();
+    }
   }
 
   private describe(): void {
@@ -220,23 +316,27 @@ export class HighNoonDuel implements GameMode {
         caption.set('HIGH NOON', vr ? 'Press B or Y to call him out' : 'Press Enter to call him out');
         break;
       case 'ready':
-        caption.set('HAND ON YOUR HOLSTER', vr ? 'Rest it there and wait' : 'Hold right mouse or H');
+        caption.set(this.rival.name.toUpperCase(), `${this.rival.title}. ${vr ? 'Hand on your holster' : 'Hold right mouse or H'}`);
         break;
       case 'steady':
         caption.set('STEADY', 'Draw on the bell');
         break;
       case 'draw':
-        caption.set('');
+        if (this.playerVitals.bleeding) caption.set('YOU ARE HIT', 'Finish him before you bleed out');
+        else caption.set('');
         break;
       case 'foul':
         caption.set('FALSE START', rules.foul === 'earlyShot' ? 'You fired before the bell' : 'You drew before the bell');
         break;
       case 'result': {
-        const again = vr ? 'Hand to holster for a rematch' : 'Hold right mouse or H for a rematch';
+        const how = vr ? 'Hand to holster' : 'Hold right mouse or H';
         if (rules.outcome === 'win') {
-          caption.set(`${rules.decidedAt.toFixed(2)} SECONDS`, this.verdictShown ? again : ZONE_NAMES[this.winningZone]);
-        } else if (rules.outcome === 'lose') caption.set('HE WAS FASTER', again);
-        else caption.set('NOBODY FELL', again);
+          const next = OUTLAWS[this.rung % OUTLAWS.length]!;
+          const lap = this.rung % OUTLAWS.length === 0 ? 'All five are down. They come back quicker' : `Next: ${next.name}, ${next.title}`;
+          caption.set(`${rules.decidedAt.toFixed(2)} SECONDS`, this.verdictShown ? `${lap}. ${how}` : WIN_LINES[this.ending]);
+        } else if (rules.outcome === 'lose') {
+          caption.set(this.playerEnding === 'bled' ? 'YOU BLED OUT' : 'HE WAS FASTER', `${how} for a rematch`);
+        } else caption.set('NOBODY FELL', `${how} for a rematch`);
         break;
       }
     }
@@ -248,22 +348,15 @@ export class HighNoonDuel implements GameMode {
     this.context.input.pulse('off', 0.8, 60);
   }
 
-  private outlawShoots(accuracy: number): void {
+  private outlawShoots(zone: PlayerZone, error: number): void {
     const { audio, particles } = this.context;
     this.outlaw.muzzle.getWorldPosition(origin);
-    aim.copy(this.tracked);
-    if (Math.random() < accuracy) {
-      aim.y -= 0.42 + (Math.random() - 0.5) * 0.3;
-      aim.x += (Math.random() - 0.5) * 0.14;
-    } else {
-      // Close enough to hear it pass.
-      const side = Math.random() < 0.5 ? -1 : 1;
-      aim.x += side * (0.42 + Math.random() * 0.5);
-      aim.y += (Math.random() - 0.5) * 0.7;
-      scratch.copy(this.tracked);
-      scratch.x += side * 0.4;
-      audio.play('whizz', scratch, { gain: 1.3, delay: 0.05 });
-    }
+    // He aims where he thinks the player is, a beat behind, and strays anywhere inside `error`.
+    this.player.centre(zone, aim).add(this.tracked).sub(this.player.head);
+    const stray = error * Math.sqrt(Math.random());
+    const around = Math.random() * Math.PI * 2;
+    aim.x += Math.cos(around) * stray;
+    aim.y += Math.sin(around) * stray;
     // Allow for the drop over sixteen metres.
     const flight = origin.distanceTo(aim) / REVOLVER.muzzleVelocity;
     aim.y += 0.5 * BALLISTICS.gravity * flight * flight;
@@ -272,36 +365,77 @@ export class HighNoonDuel implements GameMode {
     particles.muzzle(origin, aim);
     audio.play('gunshot', origin, { gain: 3.4, echo: 0.5, rate: 0.88 + Math.random() * 0.06 });
     audio.play('echo', origin, { gain: 1.4, delay: 0.1, rate: 0.85 });
+
+    // Heard going past, if nothing solid takes it first.
+    scratch.copy(aim).multiplyScalar(DUEL.distance * 1.5);
+    if (this.player.intersect(origin, scratch, passing)) return;
+    scratch.copy(aim).multiplyScalar(this.player.head.z - origin.z).divideScalar(aim.z).add(origin);
+    if (scratch.distanceTo(this.player.head) > NERVE.nearMissRange || !this.ballistics.sightline(origin, scratch)) return;
+    audio.play('whizz', scratch, { gain: 1.3, delay: 0.05 });
+    this.gun.nerve.startle();
+  }
+
+  private outlawFalls(ending: Ending): void {
+    this.ending = ending;
+    if (ending !== 'disarm') this.context.audio.play('bodyFall', this.outlaw.body.position, { gain: 3, delay: 0.55 });
+    this.rules.outlawDown();
+  }
+
+  private playerFalls(ending: Ending): void {
+    this.playerEnding = ending;
+    this.rules.playerDown();
+  }
+
+  private playerHit(zone: HitZone, point: THREE.Vector3): void {
+    const { audio, input, particles } = this.context;
+    if (this.rules.phase !== 'draw') return;
+    audio.play('thudBody', point, { gain: 1.4 });
+    if (zone === 'head' || zone === 'heart') {
+      this.playerFalls(zone);
+      return;
+    }
+    input.pulse('gun', 1, 160);
+    input.pulse('off', 1, 160);
+    const wound = zone === 'gut' ? 'gut' : zone === 'leg' ? 'leg' : 'arm';
+    this.playerVitals.wound(WOUNDS.playerBleed[wound]);
+    if (wound === 'leg') input.pace = WOUNDS.limp;
+    else this.gun.wounded = true;
+    if (zone === 'gunHand') {
+      this.gun.jolt();
+      spray.set(0, 0.5, -1).normalize();
+      particles.sparks(point, spray, 10);
+      audio.play('ricochet', point, { gain: 1.6 });
+    }
+    this.describe();
   }
 
   private onTargetHit(target: Target, zone: HitZone, point: THREE.Vector3, direction: THREE.Vector3): void {
     const { audio, particles } = this.context;
     if (target.name === 'player') {
-      if (this.rules.phase !== 'draw') return;
-      audio.play('thudBody', point, { gain: 1.4 });
-      this.rules.playerDown();
+      this.playerHit(zone, point);
       return;
     }
-    scratch.copy(direction).negate();
+    spray.copy(direction).negate();
     if (zone === 'hat') {
       this.outlaw.shootHat(direction);
-      particles.dust(point, scratch, 0.35, 0.24, 0.16, 6);
+      particles.dust(point, spray, 0.35, 0.24, 0.16, 6);
       audio.play('thudBody', point, { gain: 1.2, rate: 1.7 });
     } else {
-      particles.dust(point, scratch, 0.5, 0.36, 0.24, 8);
-      if (zone === 'gunHand') {
-        particles.sparks(point, scratch, 12);
-        audio.play('ricochet', point, { gain: 2 });
-      }
+      particles.dust(point, spray, 0.5, 0.36, 0.24, 8);
       audio.play('thudBody', point, { gain: 2.4 });
     }
-    // Outside the draw he can't be put down: the shot itself was a foul, or just practice.
-    if (this.rules.phase !== 'draw') return;
-    if (this.brain.hit(zone)) {
-      this.winningZone = zone;
-      audio.play('bodyFall', this.outlaw.group.position, { gain: 3, delay: 0.55 });
-      this.rules.outlawDown();
+    // Outside the draw he can't be hurt: the shot itself was a foul, or just practice.
+    if (this.rules.phase !== 'draw') {
+      if (this.rules.phase === 'idle') this.brain.startle();
+      return;
     }
+    const result = this.brain.hit(zone);
+    if (result === 'disarm') {
+      this.outlaw.disarm(direction);
+      particles.sparks(point, spray, 14);
+      audio.play('ricochet', point, { gain: 2 });
+      this.outlawFalls('disarm');
+    } else if (result === 'fatal') this.outlawFalls(zone === 'head' ? 'head' : 'heart');
   }
 
   private onSurfaceHit(kind: SurfaceKind, point: THREE.Vector3, normal: THREE.Vector3): void {

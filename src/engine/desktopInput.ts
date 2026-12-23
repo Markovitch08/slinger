@@ -14,6 +14,12 @@ export class DesktopInput {
   private fired = false;
   private cocked = false;
   private confirmed = false;
+  private reloaded = false;
+  private ejected = false;
+  private loaded = false;
+  /** Catches an F tap shorter than a frame. */
+  private fanned = false;
+  private triggerDown = false;
   private readonly canvas: HTMLCanvasElement;
 
   constructor(canvas: HTMLCanvasElement) {
@@ -31,10 +37,11 @@ export class DesktopInput {
     });
     window.addEventListener('mousedown', (event) => {
       if (!this.engaged) return;
-      if (event.button === 0) this.fired = true;
+      if (event.button === 0) this.fired = this.triggerDown = true;
       if (event.button === 2) this.holsterButton = true;
     });
     window.addEventListener('mouseup', (event) => {
+      if (event.button === 0) this.triggerDown = false;
       if (event.button === 2) this.holsterButton = false;
     });
     window.addEventListener('contextmenu', (event) => event.preventDefault());
@@ -53,6 +60,10 @@ export class DesktopInput {
       if (event.repeat) return;
       this.keys.add(event.code);
       if (event.code === 'KeyC') this.cocked = true;
+      if (event.code === 'KeyR') this.reloaded = true;
+      if (event.code === 'KeyX') this.ejected = true;
+      if (event.code === 'KeyV') this.loaded = true;
+      if (event.code === 'KeyF') this.fanned = true;
       if (event.code === 'Enter') this.confirmed = true;
     });
     window.addEventListener('keyup', (event) => this.keys.delete(event.code));
@@ -82,7 +93,12 @@ export class DesktopInput {
 
   private clear(): void {
     this.keys.clear();
-    this.holsterButton = this.fired = this.cocked = this.confirmed = false;
+    this.holsterButton = this.triggerDown = this.fanned = false;
+    this.drain();
+  }
+
+  private drain(): void {
+    this.fired = this.cocked = this.confirmed = this.reloaded = this.ejected = this.loaded = false;
   }
 
   private axis(positive: string, negative: string): number {
@@ -96,10 +112,17 @@ export class DesktopInput {
     frame.lean = this.axis('KeyE', 'KeyQ');
     frame.grip = true;
     frame.handAtHolster = this.holsterButton || this.keys.has('KeyH');
-    frame.reload = this.keys.has('KeyR');
+    frame.crouch = this.keys.has('Space');
+    frame.reload = this.reloaded;
+    frame.eject = this.ejected;
+    frame.load = this.loaded;
+    frame.fan = this.fanned || this.keys.has('KeyF');
+    frame.triggerHeld = this.triggerDown;
+    frame.offGrip = false;
     frame.trigger = this.fired;
     frame.cock = this.cocked;
     frame.confirm = this.confirmed;
-    this.fired = this.cocked = this.confirmed = false;
+    this.fanned = false;
+    this.drain();
   }
 }

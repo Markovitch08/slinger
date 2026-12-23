@@ -5,17 +5,22 @@ import { retroStandard, retrofy } from '../engine/retroMaterial.ts';
 import type { Settings } from '../engine/settings.ts';
 import { VISUAL_STYLES } from '../game/config.ts';
 import type { VisualStyleId } from '../game/config.ts';
+import type { Collider } from './colliders.ts';
 import type { WorldTextures } from './textures.ts';
 
 export type MenuAction =
   | { type: 'duel' }
   | { type: 'style'; value: VisualStyleId }
   | { type: 'hammer'; value: Settings['hammerMode'] }
-  | { type: 'hand'; value: Settings['gunHand'] };
+  | { type: 'hand'; value: Settings['gunHand'] }
+  | { type: 'reload'; quick: boolean }
+  | { type: 'rival' };
 
 export interface MenuState {
   settings: Settings;
   duelLabel: string;
+  /** Next man in the street. */
+  rival: string;
   wins: number;
   losses: number;
   bestDraw: number | null;
@@ -38,14 +43,17 @@ interface Button {
 const STYLES = Object.keys(VISUAL_STYLES) as VisualStyleId[];
 
 const BUTTONS: readonly Button[] = [
-  { x: 96, y: 96, w: 320, h: 54, action: { type: 'duel' } },
+  { x: 96, y: 84, w: 320, h: 50, action: { type: 'duel' } },
   ...STYLES.map((value, i) => ({
-    x: 24 + i * 157, y: 196, w: 150, h: 42, action: { type: 'style', value } as const,
+    x: 24 + i * 157, y: 170, w: 150, h: 38, action: { type: 'style', value } as const,
   })),
-  { x: 24, y: 292, w: 104, h: 40, action: { type: 'hammer', value: 'manual' } },
-  { x: 134, y: 292, w: 132, h: 40, action: { type: 'hammer', value: 'cockAndFire' } },
-  { x: 290, y: 292, w: 96, h: 40, action: { type: 'hand', value: 'left' } },
-  { x: 392, y: 292, w: 96, h: 40, action: { type: 'hand', value: 'right' } },
+  { x: 24, y: 256, w: 104, h: 38, action: { type: 'hammer', value: 'manual' } },
+  { x: 134, y: 256, w: 132, h: 38, action: { type: 'hammer', value: 'cockAndFire' } },
+  { x: 290, y: 256, w: 96, h: 38, action: { type: 'hand', value: 'left' } },
+  { x: 392, y: 256, w: 96, h: 38, action: { type: 'hand', value: 'right' } },
+  { x: 24, y: 330, w: 104, h: 38, action: { type: 'reload', quick: false } },
+  { x: 134, y: 330, w: 132, h: 38, action: { type: 'reload', quick: true } },
+  { x: 290, y: 330, w: 198, h: 38, action: { type: 'rival' } },
 ];
 
 const CHALK = '#efe6d2';
@@ -60,6 +68,8 @@ const hitPoint = new THREE.Vector3();
 /** The saloon's chalkboard: every setting, the score, and the live build stamp. */
 export class MenuBoard {
   readonly group = new THREE.Group();
+  /** The panel stands at an angle, so a row of thin posts fits it better than a box. */
+  readonly colliders: readonly Collider[];
   private readonly ctx = makeCanvas(SIZE);
   private readonly texture: THREE.CanvasTexture;
   private readonly pointerDot: THREE.Mesh;
@@ -103,6 +113,10 @@ export class MenuBoard {
     this.group.rotation.y = 0.77;
     this.group.updateMatrixWorld(true);
     this.toLocal.copy(this.group.matrixWorld).invert();
+    this.colliders = [-0.45, -0.15, 0.15, 0.45].map((along) => {
+      const at = this.group.localToWorld(new THREE.Vector3(along, 0, 0));
+      return { shape: 'cylinder', kind: 'wood', x: at.x, z: at.z, radius: 0.15, minY: 0.86, maxY: 2.02 };
+    });
   }
 
   /** Call after changing the state object passed to the constructor. */
@@ -168,6 +182,10 @@ export class MenuBoard {
         return action.value === 'manual' ? 'Manual' : 'Cock & Fire';
       case 'hand':
         return action.value === 'left' ? 'Left' : 'Right';
+      case 'reload':
+        return action.quick ? 'Quick' : 'By Hand';
+      case 'rival':
+        return this.state.rival;
     }
   }
 
@@ -176,7 +194,8 @@ export class MenuBoard {
     return (
       (action.type === 'style' && action.value === settings.visualStyle) ||
       (action.type === 'hammer' && action.value === settings.hammerMode) ||
-      (action.type === 'hand' && action.value === settings.gunHand)
+      (action.type === 'hand' && action.value === settings.gunHand) ||
+      (action.type === 'reload' && action.quick === settings.quickReload)
     );
   }
 
@@ -192,7 +211,7 @@ export class MenuBoard {
     ctx.textAlign = 'center';
     ctx.fillStyle = AMBER;
     ctx.font = `900 52px ${FACE}`;
-    ctx.fillText('HIGH NOON', SIZE / 2, 50);
+    ctx.fillText('HIGH NOON', SIZE / 2, 45);
 
     const heading = (text: string, x: number, y: number) => {
       ctx.textAlign = 'left';
@@ -200,9 +219,11 @@ export class MenuBoard {
       ctx.font = `700 21px ${FACE}`;
       ctx.fillText(text, x, y);
     };
-    heading('Visual Style', 24, 180);
-    heading('Hammer', 24, 276);
-    heading('Gun Hand', 290, 276);
+    heading('Visual Style', 24, 155);
+    heading('Hammer', 24, 241);
+    heading('Gun Hand', 290, 241);
+    heading('Reload', 24, 315);
+    heading('Rival', 290, 315);
 
     for (const button of BUTTONS) {
       const active = this.isActive(button.action);
@@ -223,20 +244,20 @@ export class MenuBoard {
       ctx.textAlign = 'left';
       ctx.fillStyle = AMBER;
       ctx.font = `italic 17px ${FACE}`;
-      ctx.fillText('Resolution changes when you re-enter VR', 24, 252);
+      ctx.fillText('Resolution changes when you re-enter VR', 24, 221);
     }
 
     ctx.textAlign = 'center';
     ctx.fillStyle = CHALK;
     ctx.font = `700 26px ${FACE}`;
-    ctx.fillText(`Won ${state.wins}    Lost ${state.losses}`, SIZE / 2, 376);
+    ctx.fillText(`Won ${state.wins}    Lost ${state.losses}`, SIZE / 2, 398);
     ctx.font = `22px ${FACE}`;
     const best = state.bestDraw === null ? 'No clean win yet' : `Fastest win ${state.bestDraw.toFixed(2)} s`;
-    ctx.fillText(best, SIZE / 2, 410);
+    ctx.fillText(best, SIZE / 2, 428);
 
     ctx.fillStyle = FAINT;
     ctx.font = '17px ui-monospace, Menlo, Consolas, monospace';
-    ctx.fillText(`build ${import.meta.env.VITE_BUILD_SHA}`, SIZE / 2, 462);
-    ctx.fillText(import.meta.env.VITE_BUILD_TIME, SIZE / 2, 484);
+    ctx.fillText(`build ${import.meta.env.VITE_BUILD_SHA}`, SIZE / 2, 470);
+    ctx.fillText(import.meta.env.VITE_BUILD_TIME, SIZE / 2, 490);
   }
 }

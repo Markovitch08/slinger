@@ -1,13 +1,18 @@
 import * as THREE from 'three';
 import type { AudioEngine } from '../../engine/audio.ts';
+import { floorHeightAt } from '../../world/street.ts';
+import { CASING } from '../config.ts';
 import { cartridgeGeometry } from './revolverModel.ts';
 
-const COUNT = 12;
-const GRAVITY = 9.81;
+const COUNT = CASING.capacity;
+/** Half a case's thickness: how high it lies. */
+const REST_HEIGHT = 0.0062;
 
 const matrix = new THREE.Matrix4();
 const unit = new THREE.Vector3(1, 1, 1);
 const spinStep = new THREE.Quaternion();
+const lying = new THREE.Vector3();
+const BARREL = new THREE.Vector3(0, 0, -1);
 const HIDDEN = new THREE.Matrix4().makeScale(0, 0, 0);
 
 interface Casing {
@@ -52,7 +57,10 @@ export class Casings {
     from.getWorldPosition(casing.position);
     from.getWorldQuaternion(casing.rotation);
     // Punched rearwards by the ejector rod, tipping out to the right.
-    casing.velocity.set(0.25 + Math.random() * 0.3, -0.1, 0.55 + Math.random() * 0.3).applyQuaternion(casing.rotation);
+    const { velocity, scatter } = CASING;
+    casing.velocity
+      .set(velocity.x + Math.random() * scatter, velocity.y, velocity.z + Math.random() * scatter)
+      .applyQuaternion(casing.rotation);
     casing.axis.set(Math.random() - 0.5, Math.random() - 0.5, Math.random() - 0.5).normalize();
   }
 
@@ -62,18 +70,27 @@ export class Casings {
       const casing = this.casings[i]!;
       if (!casing.active || casing.resting) continue;
       moved = true;
-      casing.velocity.y -= GRAVITY * dt;
+      casing.velocity.y -= CASING.gravity * dt;
       casing.position.addScaledVector(casing.velocity, dt);
-      casing.rotation.premultiply(spinStep.setFromAxisAngle(casing.axis, (14 - casing.bounces * 4) * dt));
-      if (casing.position.y < 0.008) {
-        casing.position.y = 0.008;
-        if (casing.bounces === 0) {
-          this.audio.play('brass', casing.position, { gain: 0.75, rate: 0.95 + Math.random() * 0.12 });
-        }
+      casing.rotation.premultiply(spinStep.setFromAxisAngle(casing.axis, (CASING.spin / (1 + casing.bounces * 1.6)) * dt));
+      const floor = floorHeightAt(casing.position.x, casing.position.z) + REST_HEIGHT;
+      if (casing.position.y < floor && casing.velocity.y < 0) {
+        casing.position.y = floor;
+        // Every bounce rings, each quieter and a little higher than the last.
+        this.audio.play('brass', casing.position, {
+          gain: 0.85 * 0.5 ** casing.bounces, rate: 0.93 + casing.bounces * 0.07 + Math.random() * 0.1,
+        });
         casing.bounces++;
-        casing.velocity.multiplyScalar(0.42);
-        casing.velocity.y = Math.abs(casing.velocity.y);
-        if (casing.bounces > 3) casing.resting = true;
+        casing.velocity.x *= CASING.friction;
+        casing.velocity.z *= CASING.friction;
+        casing.velocity.y *= -CASING.bounce;
+        if (casing.bounces >= CASING.bounces) {
+          casing.resting = true;
+          // Settle on its side, pointing whichever way it had rolled.
+          lying.set(0, 0, -1).applyQuaternion(casing.rotation).setY(0);
+          if (lying.lengthSq() < 1e-4) lying.set(1, 0, 0);
+          casing.rotation.setFromUnitVectors(BARREL, lying.normalize());
+        }
       }
       this.mesh.setMatrixAt(i, matrix.compose(casing.position, casing.rotation, unit));
     }

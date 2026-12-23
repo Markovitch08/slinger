@@ -8,7 +8,7 @@ interface Voice {
   echo: GainNode;
 }
 
-const VOICES = 18;
+const VOICES = 24;
 
 export interface PlayOptions {
   gain?: number;

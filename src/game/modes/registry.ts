@@ -22,6 +22,8 @@ export interface ModeContext {
   /** Score and labels shown on the board; call refreshMenu after changing it. */
   readonly menu: MenuState;
   refreshMenu(): void;
+  /** Fades the picture as the player weakens: 1 is normal daylight. */
+  setDaylight(level: number): void;
 }
 
 export interface GameMode {
@@ -29,10 +31,13 @@ export interface GameMode {
   primaryAction(): void;
   /** The player let go of the mouse or left VR: abandon anything in progress. */
   suspend(): void;
+  /** The board's rival button: puts the next man in the street. */
+  nextRival(): void;
   /** Whether the menu may take the trigger right now. */
   readonly menuAvailable: boolean;
   /** Rounds, for the desktop readout. */
   readonly chambers: readonly string[];
+  /** The chamber under the hammer, or at the gate while it is open. */
   readonly currentChamber: number;
   readonly hint: string;
   readonly gunRaised: boolean;

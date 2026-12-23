@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { DESKTOP, DUEL, HOLSTER, PLAYER, REVOLVER } from '../game/config.ts';
+import type { Collider } from '../world/colliders.ts';
 import type { GunHand } from './settings.ts';
 import { DesktopInput } from './desktopInput.ts';
 import { XrInput } from './xrInput.ts';
@@ -26,12 +27,18 @@ export interface InputFrame {
   moveZ: number;
   /** -1 (left) .. 1 (right). XR players lean for real, so this stays 0. */
   lean: number;
+  /** Desktop duck. XR players crouch for real, so this stays false. */
+  crouch: boolean;
+  /** Ground under the hips. Stays put when the player leans. */
+  readonly feet: THREE.Vector3;
   readonly headPosition: THREE.Vector3;
   readonly headForward: THREE.Vector3;
   readonly gunHand: HandPose;
   readonly offHand: HandPose;
   /** Where the holstered gun hangs on the player's hip. */
   readonly holster: HandPose;
+  /** The cartridge pouch on the belt. */
+  readonly pouch: HandPose;
   readonly pointerOrigin: THREE.Vector3;
   readonly pointerDirection: THREE.Vector3;
   /** The gun hand is resting on the holster. */
@@ -44,8 +51,23 @@ export interface InputFrame {
   trigger: boolean;
   cock: boolean;
   confirm: boolean;
-  /** Level: held down. */
+  /** Opens or shuts the loading gate, or runs the Quick Reload assist. */
   reload: boolean;
+  /** Desktop stand-ins for the off hand: work the ejector rod, thumb in a cartridge. */
+  eject: boolean;
+  load: boolean;
+  /** Level: held down. */
+  triggerHeld: boolean;
+  /** Desktop: fanning the hammer. XR fans by swiping the off hand. */
+  fan: boolean;
+  /** XR: the off hand is closed on something. */
+  offGrip: boolean;
+}
+
+/** What the player can bump into and stand on. */
+export interface Terrain {
+  readonly obstacles: readonly Collider[];
+  floorAt(x: number, z: number): number;
 }
 
 function handPose(): HandPose {
@@ -59,11 +81,14 @@ export function createInputFrame(): InputFrame {
     moveX: 0,
     moveZ: 0,
     lean: 0,
+    crouch: false,
+    feet: new THREE.Vector3(),
     headPosition: new THREE.Vector3(),
     headForward: new THREE.Vector3(0, 0, -1),
     gunHand: handPose(),
     offHand: handPose(),
     holster: handPose(),
+    pouch: handPose(),
     pointerOrigin: new THREE.Vector3(),
     pointerDirection: new THREE.Vector3(0, 0, -1),
     handAtHolster: false,
@@ -73,6 +98,11 @@ export function createInputFrame(): InputFrame {
     cock: false,
     confirm: false,
     reload: false,
+    eject: false,
+    load: false,
+    triggerHeld: false,
+    fan: false,
+    offGrip: false,
   };
 }
 
@@ -98,12 +128,16 @@ export class InputManager {
   gunHand: GunHand;
   /** Desktop field of view target; the duel narrows it to bring the outlaw closer. */
   targetFov: number = DESKTOP.fov.idle;
+  /** Share of normal walking speed, e.g. after a leg wound. */
+  pace = 1;
+  terrain: Terrain = { obstacles: [], floorAt: () => 0 };
   private readonly renderer: THREE.WebGLRenderer;
   private readonly camera: THREE.PerspectiveCamera;
   private readonly desktop: DesktopInput;
   private readonly xr: XrInput;
   private bodyYaw = 0;
   private lean = 0;
+  private crouch = 0;
   private presented = 0;
   private recentre = false;
 
@@ -138,7 +172,7 @@ export class InputManager {
 
   update(dt: number): InputFrame {
     const frame = this.frame;
-    frame.trigger = frame.cock = frame.confirm = false;
+    frame.trigger = frame.cock = frame.confirm = frame.reload = frame.eject = frame.load = false;
     if (this.renderer.xr.isPresenting) this.updateXr(dt);
     else this.updateDesktop(dt);
     return frame;
@@ -151,6 +185,7 @@ export class InputManager {
     frame.engaged = this.renderer.xr.getSession()?.visibilityState === 'visible';
     frame.presented = 1;
     frame.lean = 0;
+    frame.crouch = frame.fan = false;
     // Pull this frame's headset pose now; three would otherwise only do it at render time.
     this.renderer.xr.updateCamera(camera);
     if (this.recentre && camera.position.y > 0.2) {
@@ -160,12 +195,18 @@ export class InputManager {
       rig.rotation.set(0, -euler.y, 0);
       rig.position.set(camera.position.x, 0, camera.position.z).applyAxisAngle(UP, -euler.y).negate();
       this.bodyYaw = 0;
+      frame.feet.set(0, 0, 0);
     }
     this.xr.poll(frame, this.gunHand);
     this.walk(dt);
     rig.updateMatrixWorld(true);
     this.xr.readPoses(frame, this.gunHand);
     this.updateHeadAndHolster(dt);
+    // The hips drift after the head, so a quick lean leaves them behind.
+    const follow = 1 - Math.exp(-2.5 * dt);
+    frame.feet.x += (frame.headPosition.x - frame.feet.x) * follow;
+    frame.feet.z += (frame.headPosition.z - frame.feet.z) * follow;
+    frame.feet.y = rig.position.y;
 
     // Headset cameras can lose sight of a hand at the hip. Keep the last answer
     // through a dropout, so it neither drops the gun nor calls off the count.
@@ -182,10 +223,11 @@ export class InputManager {
     frame.source = 'desktop';
     desktop.poll(frame);
     this.lean += (frame.lean - this.lean) * (1 - Math.exp(-10 * dt));
+    this.crouch += ((frame.crouch ? 1 : 0) - this.crouch) * (1 - Math.exp(-PLAYER.crouchRate * dt));
     camera.rotation.set(desktop.pitch, desktop.yaw, -this.lean * 0.12, 'YXZ');
     camera.position.set(
       Math.cos(desktop.yaw) * this.lean * PLAYER.leanOffset,
-      PLAYER.eyeHeight - Math.abs(this.lean) * 0.07,
+      THREE.MathUtils.lerp(PLAYER.eyeHeight, PLAYER.crouchHeight, this.crouch) - Math.abs(this.lean) * 0.07,
       -Math.sin(desktop.yaw) * this.lean * PLAYER.leanOffset,
     );
     if (Math.abs(camera.fov - this.targetFov) > 0.05) {
@@ -193,6 +235,7 @@ export class InputManager {
       camera.updateProjectionMatrix();
     }
     this.walk(dt);
+    frame.feet.copy(rig.position);
     rig.updateMatrixWorld(true);
     this.updateHeadAndHolster(dt);
 
@@ -229,14 +272,42 @@ export class InputManager {
 
   private walk(dt: number): void {
     const { frame, rig, camera } = this;
+    // Step up onto the boardwalk smoothly; a hard jump in height is unpleasant in a headset.
+    const floor = this.terrain.floorAt(frame.feet.x, frame.feet.z);
+    rig.position.y += (floor - rig.position.y) * (1 - Math.exp(-9 * dt));
     if (frame.moveX === 0 && frame.moveZ === 0) return;
     camera.getWorldQuaternion(cameraQuaternion);
     euler.setFromQuaternion(cameraQuaternion);
     move.set(frame.moveX, 0, -frame.moveZ).clampLength(0, 1).applyAxisAngle(UP, euler.y);
-    move.multiplyScalar(PLAYER.walkSpeed * dt);
+    const slow = 1 - this.crouch * (1 - PLAYER.crouchSpeedFactor);
+    move.multiplyScalar(PLAYER.walkSpeed * this.pace * slow * dt);
     const { x, zMin, zMax } = PLAYER.bounds;
-    rig.position.x += limitStep(frame.headPosition.x, move.x, -x, x);
-    rig.position.z += limitStep(frame.headPosition.z, move.z, zMin, zMax);
+    move.x = limitStep(frame.headPosition.x, move.x, -x, x);
+    move.z = limitStep(frame.headPosition.z, move.z, zMin, zMax);
+    this.slide(frame.feet, move, floor);
+    rig.position.x += move.x;
+    rig.position.z += move.z;
+    frame.feet.x += move.x;
+    frame.feet.z += move.z;
+  }
+
+  /** Shortens a step so the player slides around barrels and posts instead of through them. */
+  private slide(at: THREE.Vector3, step: THREE.Vector3, floor: number): void {
+    const { obstacles } = this.terrain;
+    for (let i = 0; i < obstacles.length; i++) {
+      const c = obstacles[i]!;
+      if (c.maxY < floor + 0.25 || c.minY > floor + 1.1) continue; // step over it, or walk under
+      const x = at.x + step.x;
+      const z = at.z + step.z;
+      const box = c.shape === 'box';
+      const dx = x - (box ? THREE.MathUtils.clamp(x, c.minX, c.maxX) : c.x);
+      const dz = z - (box ? THREE.MathUtils.clamp(z, c.minZ, c.maxZ) : c.z);
+      const reach = PLAYER.bodyRadius + (box ? 0 : c.radius);
+      const distance = Math.hypot(dx, dz);
+      if (distance >= reach || distance < 1e-4) continue;
+      step.x += (dx / distance) * (reach - distance);
+      step.z += (dz / distance) * (reach - distance);
+    }
   }
 
   private updateHeadAndHolster(dt: number): void {
@@ -257,10 +328,26 @@ export class InputManager {
       .set(HOLSTER.offset.x * side, 0, HOLSTER.offset.z)
       .applyAxisAngle(UP, this.bodyYaw)
       .add(frame.headPosition);
-    frame.holster.position.y = frame.headPosition.y * HOLSTER.heightFraction;
+    const ground = this.rig.position.y;
+    const height = frame.headPosition.y - ground;
+    frame.holster.position.y = ground + height * HOLSTER.heightFraction;
+    frame.pouch.tracked = true;
+    frame.pouch.position
+      .set(HOLSTER.pouch.x * side, 0, HOLSTER.pouch.z)
+      .applyAxisAngle(UP, this.bodyYaw)
+      .add(frame.headPosition);
+    frame.pouch.position.y = ground + height * HOLSTER.pouch.heightFraction;
+    frame.pouch.quaternion.setFromAxisAngle(UP, this.bodyYaw);
     // Muzzle down, canted slightly back.
     euler.set(-1.4, this.bodyYaw, 0);
     frame.holster.quaternion.setFromEuler(euler);
+  }
+
+  /** Desktop: how many metres wide the aim dot's radius must be to look the same size at any distance. */
+  aimDotRadius(distance: number): number {
+    const { height } = this.renderer.domElement;
+    const pixels = Math.max(DESKTOP.aimDot.pixels, height * DESKTOP.aimDot.height);
+    return (pixels * 2 * distance * Math.tan(THREE.MathUtils.degToRad(this.camera.fov / 2))) / height;
   }
 
   get mouse(): DesktopInput {

@@ -112,6 +112,34 @@ const recipes = {
       burst(o, 0.05, 1, 0.008, 6000, 2000, 700);
       tone(o, 0.05, 1500, 0.4, 0.02);
     }, 0.6),
+  /** One click of the cylinder turning at half-cock. */
+  index: () =>
+    render(0.09, (o) => {
+      burst(o, 0, 1, 0.004, 8000, 3000, 1500);
+      tone(o, 0, 3600, 0.4, 0.009);
+      tone(o, 0, 2150, 0.25, 0.012);
+    }, 0.55),
+  /** The ejector rod sliding home against its spring. */
+  rod: () =>
+    render(0.2, (o) => {
+      burst(o, 0, 0.35, 0.035, 5200, 2600, 1400);
+      burst(o, 0.06, 1, 0.006, 7000, 2400, 900);
+      tone(o, 0.06, 2700, 0.4, 0.028);
+    }, 0.6),
+  /** A revolver hitting the dirt and skipping. */
+  clatter: () =>
+    render(0.55, (o) => {
+      for (const [at, gain] of [[0, 1], [0.12, 0.5], [0.2, 0.28]] as const) {
+        burst(o, at, gain, 0.02, 3200, 500);
+        tone(o, at, 1450, gain * 0.4, 0.05);
+        tone(o, at, 2380, gain * 0.28, 0.035);
+      }
+    }, 0.75),
+  heartbeat: () =>
+    render(0.42, (o) => {
+      tone(o, 0, 62, 1, 0.055, 38, 0.006);
+      tone(o, 0.17, 54, 0.7, 0.06, 34, 0.006);
+    }, 0.9),
   insert: () =>
     render(0.18, (o) => {
       burst(o, 0, 0.5, 0.02, 4000, 1500, 900);

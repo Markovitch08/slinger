@@ -23,6 +23,15 @@ const BLUED = 0x3c4452;
 const CASE_COLOR = 0x786d64;
 const BRASS = 0xe2ab4c;
 
+/** Where hands work the gun, in its own space. */
+export const GUN_POINTS = {
+  muzzle: new THREE.Vector3(0, BORE, -MUZZLE - 0.01),
+  hammer: new THREE.Vector3(0, 0.1, 0.02),
+  rod: new THREE.Vector3(0.0075, BORE - 0.0125, -0.18),
+  /** The chamber at the gate sits up and to the right of the cylinder's axis. */
+  gate: new THREE.Vector3(CHAMBER_RING * Math.cos(Math.PI / 6), CYLINDER_AXIS + CHAMBER_RING * 0.5, -0.012),
+} as const;
+
 type Point = readonly [number, number];
 
 function shapeOf(points: readonly Point[]): THREE.Shape {
@@ -174,7 +183,6 @@ const HIDDEN = new THREE.Matrix4().makeScale(0, 0, 0);
 /** The player's revolver: every moving part follows the Revolver state it is given. */
 export class RevolverModel {
   readonly group = new THREE.Group();
-  readonly muzzle = new THREE.Object3D();
   /** Where spent cases leave the gun. */
   readonly gate = new THREE.Object3D();
   readonly materials: ReturnType<typeof heroMaterials>;
@@ -188,6 +196,8 @@ export class RevolverModel {
   private hammerAngle = 0;
   private triggerKick = 0;
   private ejectKick = 0;
+  /** How far a hand is holding the ejector rod back, in metres. */
+  rodPull = 0;
   private gateSwing = 0;
 
   constructor(textures: HeroTextures) {
@@ -220,13 +230,12 @@ export class RevolverModel {
     );
     this.gateDoor.position.set(0.0125, CYLINDER_AXIS - 0.012, -0.0235);
 
-    this.muzzle.position.set(0, BORE, -MUZZLE - 0.01);
-    this.gate.position.set(0.02, CYLINDER_AXIS, -0.015);
+    this.gate.position.copy(GUN_POINTS.gate);
     this.group.add(
       new THREE.Mesh(merge(steelParts()), materials.steel),
       new THREE.Mesh(merge(brassParts()), materials.brass),
       new THREE.Mesh(gripPart(), materials.walnut),
-      this.cylinder, this.hammer, this.trigger, this.ejector, this.gateDoor, this.muzzle, this.gate,
+      this.cylinder, this.hammer, this.trigger, this.ejector, this.gateDoor, this.gate,
     );
     this.group.traverse((object) => {
       object.castShadow = true;
@@ -276,7 +285,7 @@ export class RevolverModel {
     this.triggerKick = Math.max(0, this.triggerKick - dt * 7);
     this.trigger.rotation.x = -0.38 * this.triggerKick - (revolver.cocked ? 0.12 : 0);
     this.ejectKick = Math.max(0, this.ejectKick - dt * 5.5);
-    this.ejector.position.z = 0.03 * Math.sin(this.ejectKick * Math.PI);
+    this.ejector.position.z = Math.max(this.rodPull, 0.03 * Math.sin(this.ejectKick * Math.PI));
     this.gateSwing += ((revolver.gateOpen ? 1.45 : 0) - this.gateSwing) * (1 - Math.exp(-18 * dt));
     this.gateDoor.rotation.z = -this.gateSwing;
   }
@@ -322,6 +331,20 @@ export function gloveGeometry(): THREE.BufferGeometry {
   );
   parts.push(cuff.rotateX(Math.PI / 2 + 0.42).translate(0.008, -0.004, 0.034));
   return tint(atlas(merge(parts), ATLAS.leather), 0xd8b48c);
+}
+
+/** Belt pouch with a row of cartridge heads showing. Origin at its mouth, front towards -z. */
+export function pouchGeometry(): THREE.BufferGeometry {
+  const parts = [
+    tint(atlas(loft(
+      [{ y: -0.075, rx: 0.042, rz: 0.018 }, { y: -0.05, rx: 0.05, rz: 0.026 }, { y: 0, rx: 0.047, rz: 0.021 }],
+      { segments: 14, power: 3, capBottom: true, capTop: true },
+    ), ATLAS.leather), 0xb07c50),
+  ];
+  for (let i = 0; i < 5; i++) {
+    parts.push(tint(atlas(new THREE.CylinderGeometry(0.0062, 0.0062, 0.014, 8), [0.72, 0.88, 0.78, 0.89]).translate(-0.032 + i * 0.016, 0.005, 0), 0xffd070));
+  }
+  return merge(parts);
 }
 
 /** Open-topped holster, modelled in the gun's own space so the two always line up. */

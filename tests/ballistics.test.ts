@@ -42,7 +42,7 @@ test('a bullet hits whatever comes first, even on a very slow frame', () => {
     name: 'outlaw',
     intersect(a, d, out) {
       out.t = segmentSphere(a, d, v(0, 1.4, -16), 0.2);
-      out.zone = 'torso';
+      out.zone = 'heart';
       return out.t >= 0;
     },
   };
@@ -56,5 +56,5 @@ test('a bullet hits whatever comes first, even on a very slow frame', () => {
   const blocked = new Ballistics([boxCollider('wood', 1, 3, 0.05, 0, 1, -8)], events);
   blocked.fire(v(0, 1.4, 0), v(0, 0, -1), 260, man);
   blocked.update(1 / 10);
-  assert.deepEqual(hits, ['torso', 'wood']);
+  assert.deepEqual(hits, ['heart', 'wood']);
 });

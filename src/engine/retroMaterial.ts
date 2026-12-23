@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { PALETTE, RETRO, SUN_DIRECTION } from '../game/config.ts';
+import { PALETTE, RETRO, RIM, SUN_DIRECTION } from '../game/config.ts';
 import type { VisualStyle } from '../game/config.ts';
 
 /**
@@ -59,7 +59,9 @@ type ShaderLike = {
 
 const rimUniforms = {
   uRimColor: { value: new THREE.Color(PALETTE.rim) },
-  uRimStrength: { value: 0.9 },
+  uRimStrength: { value: RIM.strength },
+  uTellColor: { value: new THREE.Color(PALETTE.tell) },
+  uTellStrength: { value: RIM.tell },
   uRimSun: { value: new THREE.Vector3(...SUN_DIRECTION).normalize() },
 };
 
@@ -79,7 +81,7 @@ function patch(shader: ShaderLike, variant: RetroVariant): void {
     fragment = fragment
       .replace(
         '#include <common>',
-        '#include <common>\nuniform vec3 uRimColor;\nuniform float uRimStrength;\nuniform vec3 uRimSun;',
+        '#include <common>\nuniform vec3 uRimColor;\nuniform float uRimStrength;\nuniform vec3 uRimSun;\nuniform vec3 uTellColor;\nuniform float uTellStrength;\nvarying float vTell;',
       )
       .replace(
         '#include <opaque_fragment>',
@@ -87,8 +89,14 @@ function patch(shader: ShaderLike, variant: RetroVariant): void {
         float rimFacing = 1.0 - clamp( dot( normal, normalize( vViewPosition ) ), 0.0, 1.0 );
         float rimSun = clamp( dot( normal, normalize( ( viewMatrix * vec4( uRimSun, 0.0 ) ).xyz ) ) * 0.8 + 0.35, 0.0, 1.0 );
         outgoingLight += uRimColor * ( uRimStrength * rimSun * pow( rimFacing, 3.5 ) );
+        // Hands and gun barrel: a tighter glint on every edge, not just the sunlit side.
+        outgoingLight += uTellColor * ( vTell * uTellStrength * pow( rimFacing, 2.2 ) );
         #include <opaque_fragment>`,
       );
+    // aTell marks those vertices. Geometry without the attribute reads it as zero.
+    shader.vertexShader = shader.vertexShader
+      .replace('#include <common>', '#include <common>\nattribute float aTell;\nvarying float vTell;')
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvTell = aTell;');
   }
   shader.fragmentShader = fragment;
 }
@@ -100,7 +108,7 @@ function patch(shader: ShaderLike, variant: RetroVariant): void {
  */
 export function retrofy<T extends THREE.Material>(material: T, variant: RetroVariant = 'world'): T {
   material.onBeforeCompile = (shader) => patch(shader, variant);
-  material.customProgramCacheKey = () => `retro-${variant}-v1`;
+  material.customProgramCacheKey = () => `retro-${variant}-v2`;
   return material;
 }
 

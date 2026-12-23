@@ -51,49 +51,80 @@ export function segmentCapsule(
   return best;
 }
 
-/** First hit on a world collider. On a hit, writes the surface normal to `normal`. */
-export function segmentCollider(
-  a: THREE.Vector3, d: THREE.Vector3, c: Collider, normal: THREE.Vector3,
-): number {
+/*
+ * World colliders are packed into one Float64Array and swept from there. A line of sight tests
+ * every collider in town each frame, and reading loose object fields or returning fractions
+ * would leave a trail of boxed numbers for the garbage collector.
+ */
+const STRIDE = 7; // round?, minY, maxY, then minX, maxX, minZ, maxZ or x, z, radius
+/** Segment being swept: start xyz, then delta xyz. */
+const ray = new Float64Array(6);
+/** Last hit: fraction along the segment, then the axis it met (0 x, 1 y, 2 z, 3 round side). */
+const entry = new Float64Array(2);
+
+function pack(colliders: readonly Collider[]): Float64Array {
+  const data = new Float64Array(colliders.length * STRIDE);
+  colliders.forEach((c, i) => {
+    const shape = c.shape === 'box' ? [c.minX, c.maxX, c.minZ, c.maxZ] : [c.x, c.z, c.radius];
+    data.set([c.shape === 'box' ? 0 : 1, c.minY, c.maxY, ...shape], i * STRIDE);
+  });
+  return data;
+}
+
+function setRay(a: THREE.Vector3, d: THREE.Vector3): void {
+  ray[0] = a.x;
+  ray[1] = a.y;
+  ray[2] = a.z;
+  ray[3] = d.x;
+  ray[4] = d.y;
+  ray[5] = d.z;
+}
+
+/** Sweeps `ray` against the collider at `o`. On a hit, fills `entry`. */
+function sweep(data: Float64Array, o: number): boolean {
+  const ax = ray[0]!, ay = ray[1]!, az = ray[2]!;
+  const dx = ray[3]!, dy = ray[4]!, dz = ray[5]!;
+  const minY = data[o + 1]!, maxY = data[o + 2]!;
   let enter = 0;
   let exit = 1;
-  let axis = -1; // 0 x, 1 y, 2 z, 3 round side
+  let axis = -1;
   // Vertical extent is shared by both shapes.
-  if (Math.abs(d.y) < 1e-9) {
-    if (a.y < c.minY || a.y > c.maxY) return -1;
+  if (Math.abs(dy) < 1e-9) {
+    if (ay < minY || ay > maxY) return false;
   } else {
-    const t0 = ((d.y > 0 ? c.minY : c.maxY) - a.y) / d.y;
-    const t1 = ((d.y > 0 ? c.maxY : c.minY) - a.y) / d.y;
+    const t0 = ((dy > 0 ? minY : maxY) - ay) / dy;
+    const t1 = ((dy > 0 ? maxY : minY) - ay) / dy;
     if (t0 > enter) { enter = t0; axis = 1; }
     if (t1 < exit) exit = t1;
   }
-  if (c.shape === 'box') {
-    if (Math.abs(d.x) < 1e-9) {
-      if (a.x < c.minX || a.x > c.maxX) return -1;
+  if (data[o] === 0) {
+    const minX = data[o + 3]!, maxX = data[o + 4]!, minZ = data[o + 5]!, maxZ = data[o + 6]!;
+    if (Math.abs(dx) < 1e-9) {
+      if (ax < minX || ax > maxX) return false;
     } else {
-      const t0 = ((d.x > 0 ? c.minX : c.maxX) - a.x) / d.x;
-      const t1 = ((d.x > 0 ? c.maxX : c.minX) - a.x) / d.x;
+      const t0 = ((dx > 0 ? minX : maxX) - ax) / dx;
+      const t1 = ((dx > 0 ? maxX : minX) - ax) / dx;
       if (t0 > enter) { enter = t0; axis = 0; }
       if (t1 < exit) exit = t1;
     }
-    if (Math.abs(d.z) < 1e-9) {
-      if (a.z < c.minZ || a.z > c.maxZ) return -1;
+    if (Math.abs(dz) < 1e-9) {
+      if (az < minZ || az > maxZ) return false;
     } else {
-      const t0 = ((d.z > 0 ? c.minZ : c.maxZ) - a.z) / d.z;
-      const t1 = ((d.z > 0 ? c.maxZ : c.minZ) - a.z) / d.z;
+      const t0 = ((dz > 0 ? minZ : maxZ) - az) / dz;
+      const t1 = ((dz > 0 ? maxZ : minZ) - az) / dz;
       if (t0 > enter) { enter = t0; axis = 2; }
       if (t1 < exit) exit = t1;
     }
   } else {
-    const mx = a.x - c.x, mz = a.z - c.z;
-    const A = d.x * d.x + d.z * d.z;
-    const B = mx * d.x + mz * d.z;
-    const C = mx * mx + mz * mz - c.radius * c.radius;
+    const mx = ax - data[o + 3]!, mz = az - data[o + 4]!, radius = data[o + 5]!;
+    const A = dx * dx + dz * dz;
+    const B = mx * dx + mz * dz;
+    const C = mx * mx + mz * mz - radius * radius;
     if (A < 1e-9) {
-      if (C > 0) return -1;
+      if (C > 0) return false;
     } else {
       const disc = B * B - A * C;
-      if (disc < 0) return -1;
+      if (disc < 0) return false;
       const root = Math.sqrt(disc);
       const t0 = (-B - root) / A;
       const t1 = (-B + root) / A;
@@ -101,17 +132,33 @@ export function segmentCollider(
       if (t1 < exit) exit = t1;
     }
   }
-  if (enter > exit || axis < 0) return -1; // missed, or started inside
-  if (axis === 0) normal.set(-Math.sign(d.x), 0, 0);
-  else if (axis === 1) normal.set(0, -Math.sign(d.y), 0);
-  else if (axis === 2) normal.set(0, 0, -Math.sign(d.z));
-  else if (c.shape === 'cylinder') {
-    normal.set(a.x + d.x * enter - c.x, 0, a.z + d.z * enter - c.z).normalize();
-  }
-  return enter;
+  if (enter > exit || axis < 0) return false; // missed, or started inside
+  entry[0] = enter;
+  entry[1] = axis;
+  return true;
 }
 
-export type HitZone = 'head' | 'hat' | 'torso' | 'gunHand' | 'limb';
+/** Surface normal for the hit in `entry`. */
+function surfaceNormal(data: Float64Array, o: number, out: THREE.Vector3): void {
+  const axis = entry[1]!;
+  if (axis === 0) out.set(-Math.sign(ray[3]!), 0, 0);
+  else if (axis === 1) out.set(0, -Math.sign(ray[4]!), 0);
+  else if (axis === 2) out.set(0, 0, -Math.sign(ray[5]!));
+  else out.set(ray[0]! + ray[3]! * entry[0]! - data[o + 3]!, 0, ray[2]! + ray[5]! * entry[0]! - data[o + 4]!).normalize();
+}
+
+/** First hit on one world collider, as a fraction of the segment, or -1. Writes the surface normal. */
+export function segmentCollider(
+  a: THREE.Vector3, d: THREE.Vector3, c: Collider, normal: THREE.Vector3,
+): number {
+  const data = pack([c]);
+  setRay(a, d);
+  if (!sweep(data, 0)) return -1;
+  surfaceNormal(data, 0, normal);
+  return entry[0]!;
+}
+
+export type HitZone = 'head' | 'hat' | 'heart' | 'gut' | 'gunHand' | 'arm' | 'leg';
 
 /** A person who can be shot. Zones move with the body and live in world space. */
 export interface Target {
@@ -140,20 +187,21 @@ interface Bullet {
 
 const step = new THREE.Vector3();
 const point = new THREE.Vector3();
-const normal = new THREE.Vector3();
 const bestNormal = new THREE.Vector3();
 const direction = new THREE.Vector3();
 const UP = new THREE.Vector3(0, 1, 0);
-const hit: TargetHit = { t: 0, zone: 'torso' };
+const hit: TargetHit = { t: 0, zone: 'heart' };
 
 /** Flying bullets, swept against targets and the town so nothing tunnels at any frame rate. */
 export class Ballistics {
   private readonly bullets: Bullet[] = [];
   private readonly colliders: readonly Collider[];
+  private readonly packed: Float64Array;
   private readonly events: BallisticsEvents;
 
   constructor(colliders: readonly Collider[], events: BallisticsEvents, capacity = 12) {
     this.colliders = colliders;
+    this.packed = pack(colliders);
     this.events = events;
     const nobody: Target = { name: 'outlaw', intersect: () => false };
     for (let i = 0; i < capacity; i++) {
@@ -174,6 +222,13 @@ export class Ballistics {
     bullet.velocity.copy(aim).normalize().multiplyScalar(speed);
   }
 
+  /** Whether nothing solid stands between two points. */
+  sightline(from: THREE.Vector3, to: THREE.Vector3): boolean {
+    setRay(from, step.subVectors(to, from));
+    for (let o = 0; o < this.packed.length; o += STRIDE) if (sweep(this.packed, o)) return false;
+    return true;
+  }
+
   clear(): void {
     for (const bullet of this.bullets) bullet.active = false;
   }
@@ -190,12 +245,12 @@ export class Ballistics {
     step.copy(bullet.velocity).multiplyScalar(dt);
     let best = 2;
     let surface: SurfaceKind | null = null;
-    for (const collider of this.colliders) {
-      const t = segmentCollider(bullet.position, step, collider, normal);
-      if (t >= 0 && t < best) {
-        best = t;
-        surface = collider.kind;
-        bestNormal.copy(normal);
+    setRay(bullet.position, step);
+    for (let i = 0; i < this.colliders.length; i++) {
+      if (sweep(this.packed, i * STRIDE) && entry[0]! < best) {
+        best = entry[0]!;
+        surface = this.colliders[i]!.kind;
+        surfaceNormal(this.packed, i * STRIDE, bestNormal);
       }
     }
     if (step.y < 0) {

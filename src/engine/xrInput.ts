@@ -20,6 +20,7 @@ interface Hand {
   squeeze: boolean;
   stickDown: boolean;
   upper: boolean;
+  lower: boolean;
 }
 
 type Pulse = { pulse?: (strength: number, milliseconds: number) => Promise<unknown> };
@@ -50,6 +51,7 @@ export class XrInput {
         squeeze: false,
         stickDown: false,
         upper: false,
+        lower: false,
       };
       ray.addEventListener('connected', (event) => (hand.source = event.data));
       ray.addEventListener('disconnected', () => (hand.source = null));
@@ -77,7 +79,7 @@ export class XrInput {
     const gun = this.find(gunHand);
     const off = this.find(gunHand === 'right' ? 'left' : 'right');
     frame.grip = false;
-    frame.reload = false;
+    frame.triggerHeld = frame.offGrip = false;
     frame.moveX = frame.moveZ = 0;
 
     const pad = gun?.source?.gamepad;
@@ -89,14 +91,21 @@ export class XrInput {
       frame.trigger = trigger && !gun.trigger;
       frame.cock = stickDown && !gun.stickDown;
       frame.confirm = upper && !gun.upper;
-      frame.reload = pad.buttons[LOWER_BUTTON]?.pressed ?? false;
+      const lower = pad.buttons[LOWER_BUTTON]?.pressed ?? false;
+      frame.reload = lower && !gun.lower;
+      gun.lower = lower;
+      frame.triggerHeld = trigger;
       frame.grip = gun.squeeze;
       gun.trigger = trigger;
       gun.stickDown = stickDown;
       gun.upper = upper;
     }
     const offPad = off?.source?.gamepad;
-    if (offPad) {
+    if (off && offPad) {
+      // Trigger or grip: people pinch a cartridge with one and grab the rod with the other.
+      const closed = Math.max(offPad.buttons[SQUEEZE]?.value ?? 0, offPad.buttons[TRIGGER]?.value ?? 0);
+      off.squeeze = latch(off.squeeze, closed, 0.5, 0.25);
+      frame.offGrip = off.squeeze;
       const x = offPad.axes[STICK_X] ?? 0;
       const y = offPad.axes[STICK_Y] ?? 0;
       if (Math.hypot(x, y) > STICK_DEADZONE) {

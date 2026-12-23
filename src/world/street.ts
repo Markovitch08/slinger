@@ -44,6 +44,18 @@ interface Storefront {
   doors?: 'single' | 'batwing' | 'barn';
 }
 
+const FRONTS: readonly Storefront[] = [
+  { side: -1, from: 9.5, to: 1.4, height: 5.6, style: 'board', tint: 0xb08d72, trim: 0x8a6a52, sign: 'LIVERY', doors: 'barn' },
+  { side: -1, from: -0.6, to: -11, height: 7, style: 'board', tint: 0xe2cda8, trim: 0x8f4a34, sign: 'SALOON', porch: true, upperFloor: true, doors: 'batwing' },
+  { side: -1, from: -12.6, to: -20, height: 5.4, style: 'board', tint: 0xb9b49a, trim: 0x6f7a68, sign: 'GENERAL STORE', porch: true, doors: 'single' },
+  { side: -1, from: -22, to: -30, height: 4.3, style: 'adobe', tint: 0xffffff, trim: 0x7d5c44, sign: 'ASSAY OFFICE', doors: 'single' },
+  { side: -1, from: -31.5, to: -39.5, height: 6.6, style: 'board', tint: 0xc9a27e, trim: 0xd9c6a2, sign: 'BANK', upperFloor: true, doors: 'single' },
+  { side: 1, from: 8.5, to: 0.4, height: 4.1, style: 'adobe', tint: 0xf6e2cc, trim: 0x7d5c44, sign: 'SHERIFF', doors: 'single' },
+  { side: 1, from: -2.4, to: -11.4, height: 6.9, style: 'board', tint: 0xc4ab8a, trim: 0x57675f, sign: 'HOTEL', porch: true, upperFloor: true, doors: 'single' },
+  { side: 1, from: -13.4, to: -19.6, height: 4.2, style: 'adobe', tint: 0xf0d3b2, trim: 0x6f5038, doors: 'single' },
+  { side: 1, from: -33, to: -40, height: 5.3, style: 'board', tint: 0x8f8074, trim: 0x4c3f3a, sign: 'UNDERTAKER', porch: true, doors: 'single' },
+];
+
 /**
  * Collects geometry into one bucket per material and emits a single mesh for each,
  * so the entire town costs a handful of draw calls.
@@ -197,7 +209,8 @@ function addStorefront(town: TownBuilder, spec: Storefront): void {
     for (let i = 0; i < posts; i++) {
       const z = from - 0.12 - (i * (width - 0.24)) / (posts - 1);
       const x = side * (STREET_HALF + 0.12);
-      town.box('planks', 0.13, 2.55, 0.13, x, WALK_HEIGHT + 1.27, z, { tint: trim, vertical: true, solid: 'wood' });
+      // Heavy enough timber to stand behind.
+      town.box('planks', 0.2, 2.55, 0.2, x, WALK_HEIGHT + 1.27, z, { tint: trim, vertical: true, solid: 'wood' });
       for (const s of [-1, 1]) {
         if ((i === 0 && s > 0) || (i === posts - 1 && s < 0)) continue;
         town.box('planks', 0.07, 0.5, 0.07, x, 2.5, z + s * 0.17, { tint: trim, rx: s * 0.75 });
@@ -325,6 +338,17 @@ function addWagonWheel(town: TownBuilder, x: number, z: number, side: number): v
   town.add('planks', wheel, 0x9a7a5c);
 }
 
+/** Height of the walking surface: the street, or a boardwalk in front of a building. */
+export function floorHeightAt(x: number, z: number): number {
+  const across = Math.abs(x);
+  if (across < STREET_HALF || across > FRONT) return 0;
+  for (let i = 0; i < FRONTS.length; i++) {
+    const front = FRONTS[i]!;
+    if (front.side === Math.sign(x) && z <= front.from && z >= front.to) return WALK_HEIGHT;
+  }
+  return 0;
+}
+
 function addGround(town: TownBuilder): void {
   const random = seededRandom(77);
   const paint = (geometry: THREE.BufferGeometry, street: boolean) => {
@@ -368,18 +392,7 @@ export function createStreet(textures: WorldTextures): Street {
   const town = new TownBuilder();
   addGround(town);
 
-  const fronts: Storefront[] = [
-    { side: -1, from: 9.5, to: 1.4, height: 5.6, style: 'board', tint: 0xb08d72, trim: 0x8a6a52, sign: 'LIVERY', doors: 'barn' },
-    { side: -1, from: -0.6, to: -11, height: 7, style: 'board', tint: 0xe2cda8, trim: 0x8f4a34, sign: 'SALOON', porch: true, upperFloor: true, doors: 'batwing' },
-    { side: -1, from: -12.6, to: -20, height: 5.4, style: 'board', tint: 0xb9b49a, trim: 0x6f7a68, sign: 'GENERAL STORE', porch: true, doors: 'single' },
-    { side: -1, from: -22, to: -30, height: 4.3, style: 'adobe', tint: 0xffffff, trim: 0x7d5c44, sign: 'ASSAY OFFICE', doors: 'single' },
-    { side: -1, from: -31.5, to: -39.5, height: 6.6, style: 'board', tint: 0xc9a27e, trim: 0xd9c6a2, sign: 'BANK', upperFloor: true, doors: 'single' },
-    { side: 1, from: 8.5, to: 0.4, height: 4.1, style: 'adobe', tint: 0xf6e2cc, trim: 0x7d5c44, sign: 'SHERIFF', doors: 'single' },
-    { side: 1, from: -2.4, to: -11.4, height: 6.9, style: 'board', tint: 0xc4ab8a, trim: 0x57675f, sign: 'HOTEL', porch: true, upperFloor: true, doors: 'single' },
-    { side: 1, from: -13.4, to: -19.6, height: 4.2, style: 'adobe', tint: 0xf0d3b2, trim: 0x6f5038, doors: 'single' },
-    { side: 1, from: -33, to: -40, height: 5.3, style: 'board', tint: 0x8f8074, trim: 0x4c3f3a, sign: 'UNDERTAKER', porch: true, doors: 'single' },
-  ];
-  for (const front of fronts) addStorefront(town, front);
+  for (const front of FRONTS) addStorefront(town, front);
 
   addWaterTower(town, 10.2, -27);
   addChurch(town, BELL_POSITION.x, BELL_POSITION.z - 1);

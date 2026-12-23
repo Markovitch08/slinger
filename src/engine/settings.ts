@@ -7,6 +7,8 @@ export interface Settings {
   visualStyle: VisualStyleId;
   hammerMode: HammerMode;
   gunHand: GunHand;
+  /** Assist: one press runs the whole reload. */
+  quickReload: boolean;
 }
 
 const KEY = 'slinger.settings.v1';
@@ -17,6 +19,7 @@ export function loadSettings(): Settings {
     visualStyle: DEFAULT_VISUAL_STYLE,
     hammerMode: 'manual',
     gunHand: 'right',
+    quickReload: false,
   };
   try {
     const raw = JSON.parse(localStorage.getItem(KEY) ?? '{}') as Partial<Settings> | null;
@@ -25,6 +28,7 @@ export function loadSettings(): Settings {
     }
     if (raw?.hammerMode === 'cockAndFire') settings.hammerMode = 'cockAndFire';
     if (raw?.gunHand === 'left') settings.gunHand = 'left';
+    if (raw?.quickReload === true) settings.quickReload = true;
   } catch {
     // Blocked or corrupt storage: play with the defaults.
   }
