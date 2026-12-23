@@ -15,6 +15,8 @@ export interface DuelEvents {
   onPhase(phase: DuelPhase): void;
   /** The bell. */
   onCue(): void;
+  /** The player has holstered after a result. Left out, the next round starts at once. */
+  onNext?(): void;
 }
 
 /**
@@ -35,7 +37,10 @@ export class DuelRules {
   foul: FoulReason | null = null;
   /** Bell to deciding hit. */
   decidedAt = 0;
+  /** The bell rings at a random moment between these two, counted from the start of `steady`. */
+  readonly wait = { min: DUEL.steadyMin as number, max: DUEL.steadyMax as number };
   private settled = 0;
+  private lead = 0;
   private readonly events: DuelEvents;
   private readonly random: () => number;
 
@@ -51,7 +56,9 @@ export class DuelRules {
     this.events.onPhase(phase);
   }
 
-  start(): void {
+  /** `lead` holds the count back a while, for a player who has just arrived. */
+  start(lead = 0): void {
+    this.lead = lead;
     this.outcome = null;
     this.foul = null;
     this.enter('ready');
@@ -68,9 +75,9 @@ export class DuelRules {
       case 'idle':
         break;
       case 'ready':
-        this.settled = resting ? this.settled + dt : 0;
+        this.settled = resting && this.time > this.lead ? this.settled + dt : 0;
         if (this.settled >= DUEL.settleTime) {
-          this.cueAt = DUEL.steadyMin + this.random() * (DUEL.steadyMax - DUEL.steadyMin);
+          this.cueAt = this.wait.min + this.random() * (this.wait.max - this.wait.min);
           this.enter('steady');
         }
         break;
@@ -91,7 +98,10 @@ export class DuelRules {
       case 'result':
         if (this.time < DUEL.resultLockTime) break;
         this.settled = resting ? this.settled + dt : 0;
-        if (this.settled >= 0.35) this.start();
+        if (this.settled >= 0.35) {
+          if (this.events.onNext) this.events.onNext();
+          else this.start();
+        }
         break;
     }
   }

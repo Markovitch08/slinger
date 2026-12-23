@@ -101,8 +101,20 @@ function outlawSheet(): THREE.CanvasTexture {
   return crisp(new THREE.CanvasTexture(ctx.canvas), false) as THREE.CanvasTexture;
 }
 
+/** Striped canvas, faded and rain-stained. The stripes run down v. */
+function cloth(): THREE.CanvasTexture {
+  const size = 128;
+  const weave = tileNoise(size, 64, 121);
+  const stain = tileNoise(size, 6, 122);
+  return pixelTexture(size, (x, y) => {
+    const stripe: RGB = Math.floor(x / 16) % 2 === 0 ? [150, 62, 42] : [214, 192, 150];
+    const c = mixRgb(stripe, [140, 112, 82], stain(x, y) * 0.45);
+    return scaleRgb(c, (0.86 + weave(x, y) * 0.22) * ((x + y) % 2 === 0 ? 1 : 0.95));
+  });
+}
+
 export function createHeroTextures() {
-  return { steel: steel(), walnut: walnut(), outlaw: outlawSheet() };
+  return { steel: steel(), walnut: walnut(), outlaw: outlawSheet(), cloth: cloth() };
 }
 
 export type HeroTextures = ReturnType<typeof createHeroTextures>;

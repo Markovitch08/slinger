@@ -6,10 +6,10 @@ import { OutlawBrain } from '../ai/outlawBrain.ts';
 import { OutlawModel } from '../ai/outlawModel.ts';
 import { Ballistics } from '../ballistics.ts';
 import type { HitZone, Target, TargetHit } from '../ballistics.ts';
-import { BALLISTICS, DESKTOP, DUEL, NERVE, OUTLAW, OUTLAWS, PLAYER, REVOLVER, WOUNDS } from '../config.ts';
-import type { Archetype, PlayerZone, TellKind } from '../config.ts';
+import { BALLISTICS, DESKTOP, DUEL, LADDER, NERVE, OUTLAWS, PLAYER, REVOLVER, WOUNDS } from '../config.ts';
+import type { Archetype, PlayerZone, TellKind, VenueId } from '../config.ts';
 import { DuelRules } from '../duel/duelRules.ts';
-import type { DuelPhase } from '../duel/duelRules.ts';
+import type { DuelOutcome, DuelPhase } from '../duel/duelRules.ts';
 import { PLAYER_ZONES, PlayerTarget } from '../duel/playerTarget.ts';
 import { Vitals } from '../vitals.ts';
 import { GunHandler } from '../weapons/gunHandler.ts';
@@ -33,13 +33,15 @@ const DUEL_LABELS: Record<DuelPhase, string> = {
   idle: 'Start Duel', ready: 'Stand Down', steady: 'Duel On', draw: 'Duel On', foul: 'Foul', result: 'Rematch',
 };
 
-type Ending = 'head' | 'heart' | 'disarm' | 'bled';
+type Ending = 'head' | 'heart' | 'disarm' | 'bled' | 'down' | 'yield';
 
 const WIN_LINES: Record<Ending, string> = {
   head: 'Clean through the hat band',
   heart: 'Square in the chest',
   disarm: 'Shot the iron from his hand',
   bled: 'He bled out',
+  down: 'Put him in the dirt',
+  yield: 'He threw up his hands',
 };
 
 /** How loud and how deep each movement sounds, heard from across the street. */
@@ -56,9 +58,23 @@ const IDLE_HINT_QUICK = '<b>Enter</b> starts the duel. Practise on the barrels: 
 
 const HEARTBEAT = { gain: 1.6 };
 
+/**
+ * How one duel is fought, from the hand on the holster to the man in the dirt. Modes built on it
+ * decide who steps out (`cast`), what a result is worth (`roundOver`), what follows it
+ * (`nextRound`) and what the boards and captions say. The constructor calls none of those, since
+ * a subclass has no fields yet: end its own constructor with `this.enterPhase('idle')`.
+ */
 export class HighNoonDuel implements GameMode {
-  private readonly context: ModeContext;
-  private readonly rules: DuelRules;
+  protected readonly context: ModeContext;
+  protected readonly rules: DuelRules;
+  /** The man in the street. */
+  protected rival: Archetype = OUTLAWS[0]!;
+  /** Multiplies his delays; below 1 he is quicker. */
+  protected haste = 1;
+  /** Any hit, on either side, ends the round. */
+  protected readonly oneShot: boolean = false;
+  /** A caption that speaks twice has reached its second part. */
+  protected late = false;
   private readonly brain = new OutlawBrain(OUTLAWS[0]!);
   private readonly outlaw: OutlawModel;
   private readonly player = new PlayerTarget();
@@ -77,20 +93,15 @@ export class HighNoonDuel implements GameMode {
   private readonly lastHead = new THREE.Vector3(0, PLAYER.eyeHeight, 0);
   private ending: Ending = 'heart';
   private playerEnding: Ending = 'heart';
-  /** Climbs by one per win; wraps round the outlaws, who return quicker each lap. */
-  private rung = 0;
-  /** The outlaw's place on the ladder while he is on the street. */
-  private facing = 0;
-  private wins = 0;
-  private losses = 0;
   private sinceBeat = 0;
   private sinceDrip = 0;
-  private verdictShown = false;
   private source: InputFrame['source'] = 'desktop';
 
   constructor(context: ModeContext) {
     this.context = context;
-    this.rules = new DuelRules({ onPhase: (phase) => this.enterPhase(phase), onCue: () => this.ringBell() });
+    this.rules = new DuelRules({
+      onPhase: (phase) => this.enterPhase(phase), onCue: () => this.ringBell(), onNext: () => this.nextRound(),
+    });
     this.outlaw = new OutlawModel(context.materials);
     this.outlaw.body.position.z = -DUEL.distance;
     this.outlaw.onLand = (item, at) => {
@@ -115,7 +126,6 @@ export class HighNoonDuel implements GameMode {
     this.brain.onTell = (tell) => context.audio.play('leather', this.outlaw.handPosition(scratch), TELL_SOUNDS[tell]);
     this.brain.onCollapse = () => this.outlawFalls('bled');
     context.scene.add(this.outlaw.stage, this.gun.group);
-    this.enterPhase('idle');
   }
 
   get menuAvailable(): boolean {
@@ -159,7 +169,8 @@ export class HighNoonDuel implements GameMode {
 
   primaryAction(): void {
     const { phase } = this.rules;
-    if (phase === 'idle' || (phase === 'result' && this.rules.time > 0.6)) this.rules.start();
+    if (phase === 'idle') this.rules.start();
+    else if (phase === 'result' && this.rules.time > 0.6) this.nextRound();
     else if (phase === 'ready') this.rules.standDown();
   }
 
@@ -167,23 +178,45 @@ export class HighNoonDuel implements GameMode {
     this.rules.standDown();
   }
 
-  option(): void {
-    this.rung = (this.rung + 1) % OUTLAWS.length;
-    const { phase } = this.rules;
-    if (phase === 'idle' || phase === 'ready') this.enterPhase(phase);
-    else this.showRival(); // steps in once this round is cleared away
+  option(_id: string): void {}
+
+  /** Sets `rival` and `haste` for the round about to be fought. */
+  protected cast(): void {}
+
+  /** Before the boards and captions change. A foul ends a round too. */
+  protected roundOver(_outcome: DuelOutcome | 'foul'): void {}
+
+  /** The player is ready for more after a result. May be asked every frame until it happens. */
+  protected nextRound(): void {
+    this.rules.start();
   }
 
-  private get rival(): Archetype {
-    return OUTLAWS[this.facing % OUTLAWS.length]!;
+  /** Fills in the chalkboard. The shell repaints it afterwards. */
+  protected chalk(): void {
+    this.context.menu.title = 'HIGH NOON';
+    this.context.menu.primary = DUEL_LABELS[this.rules.phase];
   }
 
-  private showRival(): void {
-    const { menu, records } = this.context;
-    menu.title = 'HIGH NOON';
-    menu.options = [{ id: 'rival', label: OUTLAWS[this.rung % OUTLAWS.length]!.name }];
-    menu.lines = [`Won ${this.wins}    Lost ${this.losses}`, `Fastest win ${records.time('ladder.draw')}`];
+  protected repaint(): void {
+    this.chalk();
     this.context.refreshMenu();
+    this.describe();
+  }
+
+  /** Meets the rival somewhere else. The player lands `ready` for him, or idle. */
+  protected moveTo(venue: VenueId, ready: boolean): void {
+    const { stage, travel } = this.context;
+    travel(venue, () => {
+      this.ballistics.setColliders(stage.colliders);
+      this.gun.clearBrass();
+      this.tracked.set(0, PLAYER.eyeHeight, 0);
+      this.lastHead.copy(this.tracked);
+      this.senses.playerSpeed = 0;
+      // Anyone who stood down on the way over stays stood down.
+      if (this.rules.phase === 'idle') this.enterPhase('idle');
+      else if (ready) this.rules.start(LADDER.arrivalTime);
+      else this.rules.standDown();
+    });
   }
 
   dispose(): void {
@@ -202,10 +235,13 @@ export class HighNoonDuel implements GameMode {
     this.gun.update(frame, dt, triggerIsClick);
     this.ruleInput.handAtHolster = frame.handAtHolster;
     this.ruleInput.gunDrawn = this.gun.drawn;
-    this.rules.update(dt, this.ruleInput);
-    if (this.rules.phase === 'result' && !this.verdictShown && this.rules.time > DUEL.verdictTime) {
-      this.verdictShown = true;
-      this.describe();
+    if (!this.context.travelling) {
+      this.rules.update(dt, this.ruleInput);
+      const { phase, time } = this.rules;
+      if ((phase === 'result' || phase === 'ready') && !this.late && time > DUEL.verdictTime) {
+        this.late = true;
+        this.describe();
+      }
     }
     this.bleed(dt);
     this.brain.update(dt, this.senses);
@@ -253,22 +289,21 @@ export class HighNoonDuel implements GameMode {
     }
   }
 
-  private enterPhase(phase: DuelPhase): void {
-    const { input, menu, refreshMenu } = this.context;
-    this.verdictShown = false;
+  protected enterPhase(phase: DuelPhase): void {
+    const { input } = this.context;
+    this.late = false;
     switch (phase) {
       case 'idle':
       case 'ready':
         // Also the landing point after a foul or a finished round: both start fresh.
-        this.facing = this.rung;
-        this.brain.become(this.rival, OUTLAW.gauntletSpeedup ** Math.floor(this.facing / OUTLAWS.length));
+        this.cast();
+        this.brain.become(this.rival, this.haste);
         this.brain.reset();
         this.outlaw.dress(this.rival.outfit);
         this.outlaw.reset();
         this.playerVitals.reset();
         this.context.input.pace = 1;
         this.context.stage.daylight(1);
-        this.showRival();
         this.ballistics.clear();
         this.gun.reset();
         break;
@@ -283,6 +318,7 @@ export class HighNoonDuel implements GameMode {
         this.brain.relax();
         input.pulse('gun', 0.6, 160);
         this.context.audio.play('dryFire', this.player.head, { gain: 0.8, rate: 0.6 });
+        this.roundOver('foul');
         break;
       case 'result':
         this.settle();
@@ -290,9 +326,7 @@ export class HighNoonDuel implements GameMode {
     }
     input.targetFov =
       phase === 'steady' ? DESKTOP.fov.steady : phase === 'draw' || phase === 'result' ? DESKTOP.fov.duel : DESKTOP.fov.idle;
-    menu.primary = DUEL_LABELS[phase];
-    refreshMenu();
-    this.describe();
+    this.repaint();
   }
 
   private settle(): void {
@@ -300,13 +334,8 @@ export class HighNoonDuel implements GameMode {
     this.context.input.pace = 1;
     if (this.rules.outcome === 'win') {
       this.context.stage.daylight(1);
-      this.wins++;
-      this.rung = this.facing + 1;
-      this.context.records.submit('ladder.draw', this.rules.decidedAt);
-      this.showRival();
     } else if (this.rules.outcome === 'lose') {
       this.context.stage.daylight(0.55);
-      this.losses++;
       this.brain.win();
       this.context.input.pulse('gun', 1, 350);
       this.context.input.pulse('off', 1, 350);
@@ -314,18 +343,28 @@ export class HighNoonDuel implements GameMode {
       this.context.stage.daylight(1);
       this.brain.win();
     }
+    this.roundOver(this.rules.outcome!);
   }
 
-  private describe(): void {
+  /** Tells the player how to start the count or the next round. */
+  protected get how(): string {
+    return this.source === 'xr' ? 'Hand to holster' : 'Hold right mouse or H';
+  }
+
+  /** Tells the player how to begin, before anyone has stepped up. */
+  protected get press(): string {
+    return this.source === 'xr' ? 'Press B or Y' : 'Press Enter';
+  }
+
+  protected describe(): void {
     const { caption } = this.context;
-    const vr = this.source === 'xr';
-    const { rules } = this;
+    const { rules, rival } = this;
     switch (rules.phase) {
       case 'idle':
-        caption.set('HIGH NOON', vr ? 'Press B or Y to call him out' : 'Press Enter to call him out');
+        caption.set('HIGH NOON', `${this.press} to call out ${rival.name}`);
         break;
       case 'ready':
-        caption.set(this.rival.name.toUpperCase(), `${this.rival.title}. ${vr ? 'Hand on your holster' : 'Hold right mouse or H'}`);
+        caption.set(rival.name.toUpperCase(), `${rival.title}. ${this.how}`);
         break;
       case 'steady':
         caption.set('STEADY', 'Draw on the bell');
@@ -337,17 +376,13 @@ export class HighNoonDuel implements GameMode {
       case 'foul':
         caption.set('FALSE START', rules.foul === 'earlyShot' ? 'You fired before the bell' : 'You drew before the bell');
         break;
-      case 'result': {
-        const how = vr ? 'Hand to holster' : 'Hold right mouse or H';
+      case 'result':
         if (rules.outcome === 'win') {
-          const next = OUTLAWS[this.rung % OUTLAWS.length]!;
-          const lap = this.rung % OUTLAWS.length === 0 ? 'All five are down. They come back quicker' : `Next: ${next.name}, ${next.title}`;
-          caption.set(`${rules.decidedAt.toFixed(2)} SECONDS`, this.verdictShown ? `${lap}. ${how}` : WIN_LINES[this.ending]);
+          caption.set(`${rules.decidedAt.toFixed(2)} SECONDS`, this.late ? `${this.how} for the next round` : WIN_LINES[this.ending]);
         } else if (rules.outcome === 'lose') {
-          caption.set(this.playerEnding === 'bled' ? 'YOU BLED OUT' : 'HE WAS FASTER', `${how} for a rematch`);
-        } else caption.set('NOBODY FELL', `${how} for a rematch`);
+          caption.set(this.playerEnding === 'bled' ? 'YOU BLED OUT' : 'HE WAS FASTER', `${this.how} for a rematch`);
+        } else caption.set('NOBODY FELL', `${this.how} for a rematch`);
         break;
-      }
     }
   }
 
@@ -386,7 +421,7 @@ export class HighNoonDuel implements GameMode {
 
   private outlawFalls(ending: Ending): void {
     this.ending = ending;
-    if (ending !== 'disarm') this.context.audio.play('bodyFall', this.outlaw.body.position, { gain: 3, delay: 0.55 });
+    if (ending !== 'disarm' && ending !== 'yield') this.context.audio.play('bodyFall', this.outlaw.body.position, { gain: 3, delay: 0.55 });
     this.rules.outlawDown();
   }
 
@@ -399,8 +434,8 @@ export class HighNoonDuel implements GameMode {
     const { audio, input, particles } = this.context;
     if (this.rules.phase !== 'draw') return;
     audio.play('thudBody', point, { gain: 1.4 });
-    if (zone === 'head' || zone === 'heart') {
-      this.playerFalls(zone);
+    if (this.oneShot || zone === 'head' || zone === 'heart') {
+      this.playerFalls('heart');
       return;
     }
     input.pulse('gun', 1, 160);
@@ -438,13 +473,16 @@ export class HighNoonDuel implements GameMode {
       if (this.rules.phase === 'idle') this.brain.startle();
       return;
     }
-    const result = this.brain.hit(zone);
-    if (result === 'disarm') {
+    const result = this.oneShot ? this.brain.hitOnce(zone) : this.brain.hit(zone);
+    if (result === 'yield') {
+      if (this.brain.expression.gun === 'loose') this.outlaw.disarm(direction);
+      this.outlawFalls('yield');
+    } else if (result === 'disarm') {
       this.outlaw.disarm(direction);
       particles.sparks(point, spray, 14);
       audio.play('ricochet', point, { gain: 2 });
       this.outlawFalls('disarm');
-    } else if (result === 'fatal') this.outlawFalls(zone === 'head' ? 'head' : 'heart');
+    } else if (result === 'fatal') this.outlawFalls(zone === 'head' || zone === 'heart' ? zone : 'down');
   }
 
   private onSurfaceHit(kind: SurfaceKind, point: THREE.Vector3, normal: THREE.Vector3): void {

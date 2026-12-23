@@ -305,8 +305,6 @@ export const OUTLAW = {
   cover: { x: 1.7, dwell: 1.15 },
   /** He carries on facing the player at this rate. */
   turnRate: 5,
-  /** Each full trip through the five speeds him up by this factor. */
-  gauntletSpeedup: 0.9,
   fallTime: 0.95,
 } as const;
 
@@ -466,3 +464,66 @@ export const VENUES: Record<VenueId, { readonly name: string; readonly palette: 
   range: { name: 'Shooting Gallery', palette: GOLDEN_HOUR },
   ambush: { name: 'Ambush on Main Street', palette: GOLDEN_HOUR },
 };
+
+/** The campaign, in climbing order: where, and against which of OUTLAWS. */
+export const LADDER = {
+  rungs: [
+    { venue: 'mainStreet', rival: 'greenhorn' },
+    { venue: 'dryGulch', rival: 'cardsharp' },
+    { venue: 'railCrossing', rival: 'preacher' },
+    { venue: 'saloonPorch', rival: 'fanner' },
+    { venue: 'lanternAlley', rival: 'regulator' },
+  ] as readonly { readonly venue: VenueId; readonly rival: string }[],
+  /** After changing venue, the count is held back this long so the player can look round. */
+  arrivalTime: 1.8,
+  /** The closing summary stays up at least this long. */
+  summaryTime: 4.5,
+} as const;
+
+export type CueKind = 'gust' | 'awning' | 'crow' | 'hinge' | 'anvil';
+
+export interface FalseCue {
+  /** Also the name of its sound. */
+  readonly kind: CueKind;
+  /** Seconds from first to last sound, at normal pitch. */
+  readonly length: number;
+  readonly gain: number;
+  readonly at: Triple;
+  /** What the player drew on, to follow "That was". */
+  readonly name: string;
+}
+
+/** Sudden Death. `perWin` figures are added for each win in the current streak. */
+export const SUDDEN = {
+  /** Each win multiplies the next man's delays by this, down to a floor. */
+  haste: 0.96,
+  hasteFloor: 0.6,
+  /** Random wait before the bell. Only the long end stretches. */
+  wait: { min: 3, max: 5.2, perWin: 0.55, limit: 14 },
+  /** False cues per round. */
+  count: { start: 1, perWin: 0.4, limit: 7 },
+  /** Silence kept at the start of the count, between cues, and before the bell. */
+  quietStart: 0.4,
+  quietBetween: 0.25,
+  /** Never under 0.35: that, plus the longest frame a cue can start late by. */
+  quietBefore: 0.41,
+  /** How many of CUES are in play at first, and wins needed for each further one. */
+  kinds: { start: 3, winsPerKind: 2 },
+  /** Per win, how strongly the draw leans towards the bell-like end of CUES. */
+  lean: 0.12,
+  /** Cues are sped up by at most this much, so no two sound quite the same. */
+  pitchSpread: 0.1,
+  /** A foul this soon after a cue has died away still counts as falling for it. */
+  temptedFor: 0.5,
+  /** A gust is heard in this many places in turn, this far apart in time and space. */
+  gust: { steps: 3, delay: 0.3, stride: 7 },
+} as const;
+
+/** False cues, from the least to the most like the bell. */
+export const CUES: readonly FalseCue[] = [
+  { kind: 'gust', length: 1.7, gain: 1.9, at: [-7, 1.2, -7.5], name: 'the wind' },
+  { kind: 'awning', length: 1, gain: 2.4, at: [-3.9, 2.4, -14.2], name: 'the awning' },
+  { kind: 'crow', length: 1.15, gain: 5, at: [17, 17, -46], name: 'a crow' },
+  { kind: 'hinge', length: 0.8, gain: 1.6, at: [6.6, 1.4, -8], name: 'a dry hinge' },
+  { kind: 'anvil', length: 1.05, gain: 5, at: [26, 1.2, -38], name: 'the anvil' },
+];
