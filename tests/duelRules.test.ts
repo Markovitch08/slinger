@@ -76,3 +76,23 @@ test('holstering after the result starts a rematch', () => {
   assert.equal(rules.phase, 'ready');
   assert.equal(rules.outcome, null);
 });
+
+test('a player who has just arrived gets a moment before the count', () => {
+  const { rules, run } = setup();
+  rules.start(2);
+  run(2 + DUEL.settleTime - 0.1, RESTING);
+  assert.equal(rules.phase, 'ready');
+  run(0.2, RESTING);
+  assert.equal(rules.phase, 'steady');
+});
+
+test('whoever listens for the next round decides what it is', () => {
+  let asked = 0;
+  const rules = new DuelRules({ onPhase: () => {}, onCue: () => {}, onNext: () => asked++ }, () => 0);
+  rules.start();
+  for (let t = 0; t < DUEL.settleTime + DUEL.steadyMin + 0.1; t += DT) rules.update(DT, RESTING);
+  rules.outlawDown();
+  for (let t = 0; t < DUEL.resultLockTime + 0.5; t += DT) rules.update(DT, RESTING);
+  assert.ok(asked > 0);
+  assert.equal(rules.phase, 'result');
+});

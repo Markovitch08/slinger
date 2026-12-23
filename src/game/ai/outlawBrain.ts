@@ -200,6 +200,19 @@ export class OutlawBrain {
     return 'wound';
   }
 
+  /** Where one shot decides: he drops, or throws up his hands if it only took his hat or his gun. */
+  hitOnce(zone: HitZone): 'fatal' | 'disarm' | 'yield' {
+    if (zone !== 'hat' && zone !== 'gunHand') {
+      this.fall();
+      return 'fatal';
+    }
+    this.state = 'disarmed';
+    this.stagger = WOUNDS.staggerTime.arm;
+    if (this.expression.gun !== 'hand') return 'yield';
+    this.expression.gun = 'loose';
+    return zone === 'hat' ? 'yield' : 'disarm';
+  }
+
   private shake(seconds: number): void {
     this.stagger = Math.max(this.stagger, seconds);
     this.steadied = 0;

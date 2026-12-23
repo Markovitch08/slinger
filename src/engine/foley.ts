@@ -267,6 +267,64 @@ const recipes = {
         tone(o, 0, freq, gain, decay, freq * 0.96);
       }
     }, 0.75),
+  // Sudden Death's false cues. Kept after the rest: they share one random stream.
+  gust: () =>
+    render(1.1, (o) => {
+      let low = 0;
+      let floor = 0;
+      for (let i = 0; i < o.length; i++) {
+        const swell = Math.sin((Math.PI * i) / o.length) ** 2;
+        low += (0.03 + 0.1 * swell) * (noise() - low);
+        floor += 0.012 * (low - floor);
+        o[i] = (low - floor) * swell;
+      }
+    }, 0.8),
+  /** Loose canvas cracking in the wind. */
+  awning: () =>
+    render(1, (o) => {
+      for (const [at, gain] of [[0, 0.7], [0.15, 1], [0.27, 0.5], [0.44, 0.85], [0.6, 0.4], [0.76, 0.25]] as const) {
+        burst(o, at, gain, 0.022, 2600, 350, 110);
+        burst(o, at + 0.012, gain * 0.35, 0.06, 4200, 1500, 800);
+      }
+    }, 0.8),
+  /** Three rasping caws. */
+  crow: () =>
+    render(1.15, (o) => {
+      for (const [at, long, pitch] of [[0, 0.27, 560], [0.39, 0.27, 545], [0.79, 0.34, 520]] as const) {
+        const start = Math.floor(at * SAMPLE_RATE);
+        const count = Math.floor(long * SAMPLE_RATE);
+        let phase = 0;
+        for (let i = 0; i < count; i++) {
+          const t = i / count;
+          phase += (TAU * pitch * (1 + 0.16 * Math.sin(Math.PI * t) - 0.14 * t)) / SAMPLE_RATE;
+          let voice = 0;
+          for (let h = 1; h <= 7; h++) voice += Math.sin(phase * h) / (1 + Math.abs(h - 3) * 0.8);
+          const rasp = 0.55 + 0.45 * Math.sin((TAU * 74 * i) / SAMPLE_RATE);
+          o[start + i]! += (voice * rasp + noise() * 0.5) * Math.min(1, t * 14) * (1 - t) ** 0.7;
+        }
+      }
+    }, 0.6),
+  /** A dry hinge: the pin sticks and slips, faster as the door swings. */
+  hinge: () =>
+    render(0.8, (o) => {
+      let phase = 0;
+      let grip = 0;
+      for (let i = 0; i < o.length; i++) {
+        const t = i / o.length;
+        phase += (TAU * (620 + 420 * t + 60 * Math.sin(t * 37))) / SAMPLE_RATE;
+        grip = (grip + (38 + 46 * t) / SAMPLE_RATE) % 1;
+        const voice = Math.sin(phase) + 0.6 * Math.sin(phase * 2.03) + 0.35 * Math.sin(phase * 3.1);
+        o[i] = voice * (1 - grip) ** 2 * Math.sin(Math.PI * t) ** 0.6;
+      }
+    }, 0.5),
+  /** One far-off hammer blow: the nearest thing to the bell, but thin, high and soon gone. */
+  anvil: () =>
+    render(1.05, (o) => {
+      burst(o, 0, 0.5, 0.005, 9000, 3000, 1500);
+      for (const [freq, gain, decay] of [[690, 0.4, 0.2], [1870, 0.9, 0.26], [2790, 0.5, 0.18], [4350, 0.3, 0.1]] as const) {
+        tone(o, 0, freq, gain, decay);
+      }
+    }, 0.7),
 } satisfies Record<string, () => Float32Array>;
 
 export type SoundName = keyof typeof recipes;
