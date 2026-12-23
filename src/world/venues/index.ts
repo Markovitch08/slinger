@@ -1,4 +1,5 @@
 import type { VenueId } from '../../game/config.ts';
+import { buildAmbush } from './ambush.ts';
 import { buildMainStreet } from './mainStreet.ts';
 import type { VenueBuilder } from './types.ts';
 
@@ -9,5 +10,5 @@ export const VENUE_BUILDERS: Record<VenueId, VenueBuilder> = {
   saloonPorch: buildMainStreet,
   lanternAlley: buildMainStreet,
   range: buildMainStreet,
-  ambush: buildMainStreet,
+  ambush: buildAmbush,
 };

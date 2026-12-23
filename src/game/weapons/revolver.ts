@@ -102,21 +102,29 @@ export class Revolver {
   /**
    * Quick Reload: does the next useful thing. Opens the gate, clears every spent case,
    * fills every empty chamber, closes up. Returns null when there is nothing to do.
+   * `hasRound` is whether there is a cartridge to load; without one it only shuts the gate.
    */
-  reloadStep(): ReloadStep | null {
+  reloadStep(hasRound = true): ReloadStep | null {
     if (!this.gateOpen) {
-      if (this.liveRounds === REVOLVER.chambers) return null;
+      if (!hasRound || this.liveRounds === REVOLVER.chambers) return null;
       this.openGate();
       return 'openGate';
     }
     if (this.turnTo('spent') && this.eject()) return 'eject';
-    if (this.turnTo('empty') && this.load()) return 'insert';
+    if (hasRound && this.turnTo('empty') && this.load()) return 'insert';
+    this.bringUpLive();
     this.closeGate();
     return 'closeGate';
   }
 
   private advance(): void {
     this.current = (this.current + 1) % REVOLVER.chambers;
+  }
+
+  /** After a part load: leaves a live round next under the hammer. */
+  private bringUpLive(): void {
+    if (this.liveRounds === 0) return;
+    while (this.chambers[(this.current + 1) % REVOLVER.chambers] !== 'live') this.advance();
   }
 
   /** Turns the cylinder until a matching chamber reaches the gate. */
