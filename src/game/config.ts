@@ -463,6 +463,73 @@ export const VENUES: Record<VenueId, { readonly name: string; readonly palette: 
   railCrossing: { name: 'Dusk Rail Crossing', palette: GOLDEN_HOUR },
   saloonPorch: { name: 'Saloon Porch', palette: GOLDEN_HOUR },
   lanternAlley: { name: 'Midnight Lantern Alley', palette: GOLDEN_HOUR },
-  range: { name: 'Shooting Gallery', palette: GOLDEN_HOUR },
+  // The sun is over the shooter's right shoulder, so it falls full on the targets.
+  range: {
+    name: 'Shooting Gallery',
+    palette: {
+      ...GOLDEN_HOUR, zenith: 0x4f7ba6, horizon: 0xe6b182, fog: 0xd9a478, fogNear: 34,
+      sun: 0xffc58a, sunIntensity: 5.4, sunDirection: [0.52, 0.46, 0.72], exposure: 1.05,
+    },
+  },
   ambush: { name: 'Ambush on Main Street', palette: GOLDEN_HOUR },
 };
+
+/** The trick-shot range. Targets are fanned out so that none hides another from the player's mark. */
+export const RANGE = {
+  runTime: 60,
+  count: 3,
+  /** Iron gongs, each under its own beam. Number 3 hangs at duelling distance, dead ahead. */
+  gongs: [
+    { x: -3.4, z: -8, beam: 2.15, radius: 0.2 },
+    { x: 2.6, z: -11, beam: 2.6, radius: 0.25 },
+    { x: -2.3, z: -14, beam: 2.9, radius: 0.3 },
+    { x: 0, z: -DUEL.distance, beam: 2.7, radius: 0.38 },
+    { x: 1.9, z: -21.5, beam: 3.4, radius: 0.44 },
+  ],
+  /** The one the draw stopwatch is shot at. */
+  drawGong: 3,
+  swing: {
+    /** Chain length as a multiple of the plate's radius. */
+    hang: 2.6,
+    /** Speed (rad/s) a centre hit gives a plate of `standard` radius; an edge hit adds `offCentre`. */
+    push: 1.5, standard: 0.3, offCentre: 0.7,
+    maxSpeed: 3.4,
+    damping: 0.55,
+    /** Turning on its two chains when hit left or right of centre. */
+    twist: 7, twistStiffness: 60, twistDamping: 1.1,
+    /** A gong pays again only after this long, so nobody can stand and ring one. */
+    quiet: 3,
+  },
+  bottle: {
+    count: 6, hitRadius: 0.17, gravity: 9.81, spin: 7,
+    /** Thrown up from behind the fence. */
+    from: { x: 2.3, y: 0.3, zNear: -9.2, zFar: -13 },
+    lift: 7.2, liftSpread: 1.3, drift: 0.9,
+    /** Seconds between throws at the start of a run and at the end; pairs come after `pairs`. */
+    every: 3, everyEnd: 1.25, pairs: 34,
+  },
+  shard: { count: 48, each: 9, speed: 2.6, life: 1.7 },
+  can: {
+    hitRadius: 0.14, gravity: 7.6, lift: 4.6, push: 0.55, side: 9, spin: 15, bounce: 0.34, friction: 0.5, bounces: 3,
+    height: 0.19, radius: 0.075,
+    /** Seconds before a fallen can is stood back up. */
+    away: 4.5, awayEnd: 2,
+  },
+  /** Where the cans stand: planks this wide, their tops at y. */
+  shelves: [
+    { y: 1.05, z: -8, width: 3.6, cans: [-1.4, -0.5, 0.5, 1.4] },
+    { y: 1.35, z: -11, width: 4, cans: [-1.6, 1.6] },
+  ],
+  points: {
+    gong: 50, bottle: 100, can: 60,
+    /** Share added for every metre beyond `near`. */
+    near: 8, perMetre: 0.08,
+    /** A can hit again before it lands pays this much more each time. */
+    juggle: 60,
+    /** Hits in a row for each step of the multiplier. */
+    run: 3, maxMultiplier: 5,
+  },
+  board: { x: 3.25, y: 2, z: -7, turn: -0.43, width: 1.9 },
+  /** How long the news of a best reload stays up. */
+  newsTime: 2.4,
+} as const;

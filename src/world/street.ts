@@ -349,7 +349,7 @@ export function floorHeightAt(x: number, z: number): number {
   return 0;
 }
 
-function addGround(town: TownBuilder): void {
+export function addGround(town: TownBuilder): void {
   const random = seededRandom(77);
   const paint = (geometry: THREE.BufferGeometry, street: boolean) => {
     const position = geometry.getAttribute('position');
