@@ -97,6 +97,16 @@ function reload(tracker: ReloadTracker, gun: Revolver, rounds: number, quick = f
   return done;
 }
 
+test('a cylinder emptied beforehand is not a full reload', () => {
+  for (const quick of [false, true]) {
+    const tracker = new ReloadTracker();
+    const gun = emptied();
+    assert.equal(reload(tracker, gun, 0, quick), 0);
+    assert.ok(gun.chambers.every((chamber) => chamber === 'empty'));
+    assert.equal(reload(tracker, gun, 6), 0);
+  }
+});
+
 test('the reload tracker times six dead chambers to six live, and nothing less', () => {
   const tracker = new ReloadTracker();
   const gun = emptied();

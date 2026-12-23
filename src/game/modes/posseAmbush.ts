@@ -271,6 +271,8 @@ export class PosseAmbush implements GameMode {
     const { score } = POSSE;
     const { at } = man.post!;
     this.context.audio.play('bodyFall', at, { gain: 3, delay: 0.55 });
+    // He may outlive the player and still bleed out. The score is already filed.
+    if (this.phase !== 'fight') return;
     const distance = Math.hypot(at.x - this.player.head.x, at.z - this.player.head.z);
     const speed = man.showing > 0 ? Math.max(0, 1 - man.showing / score.speedWithin) : 0;
     let points: number = man.vitals.blood === 0 ? score.bled : score.heart;

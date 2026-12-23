@@ -24,6 +24,7 @@ export class ModeBoard extends Chalkboard<string> {
   protected readonly buttons: readonly BoardButton<string>[];
   private readonly entries: readonly ModeEntry[];
   private current = '';
+  private shown = '';
 
   constructor(material: THREE.Material, entries: readonly ModeEntry[]) {
     super(material, WIDTH, PIXELS.w, PIXELS.h, 9, []);
@@ -33,6 +34,10 @@ export class ModeBoard extends Chalkboard<string> {
   }
 
   setCurrent(id: string): void {
+    // Called on every phase of a duel, the bell included: no moment to upload an unchanged board.
+    const shown = id + this.entries.map((entry) => entry.record()).join();
+    if (shown === this.shown) return;
+    this.shown = shown;
     this.current = id;
     this.refresh();
   }

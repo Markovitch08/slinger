@@ -273,7 +273,7 @@ export class HighNoonDuel implements GameMode {
     const { audio, input, particles, stage } = this.context;
     const mine = this.playerVitals;
     if (this.rules.phase === 'draw' && mine.bleeding) {
-      if (mine.update(dt)) this.playerFalls('bled');
+      const gone = mine.update(dt);
       stage.daylight(0.4 + 0.6 * mine.blood);
       this.sinceBeat += dt;
       if (this.sinceBeat > WOUNDS.heartbeat * (0.6 + 0.4 * mine.blood)) {
@@ -281,6 +281,8 @@ export class HighNoonDuel implements GameMode {
         audio.play('heartbeat', this.player.head, HEARTBEAT);
         input.pulse('off', 0.35, 40);
       }
+      // Last: falling sets its own light.
+      if (gone) this.playerFalls('bled');
     }
     this.sinceDrip += dt;
     if (this.brain.vitals.bleeding && this.brain.vitals.blood > 0 && this.sinceDrip > 0.45) {

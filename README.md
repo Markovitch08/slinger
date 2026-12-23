@@ -10,7 +10,7 @@ Live build: https://markovitch08.github.io/slinger/
 
 The board between the saloon's porch posts picks the mode. The chalkboard beside it follows you everywhere and has a button back to town.
 
-- **High Noon Ladder.** Five outlaws in five places, from golden hour on Main Street to midnight in Lantern Alley. Win and you move on; lose and you face the same man again. Rematch keeps you on one man. Practice lets you pick any man and place, and counts for nothing.
+- **High Noon Ladder.** Five outlaws in five places, from golden hour on Main Street to midnight in Lantern Alley. Win and you move on; lose and you face the same man again. Rematch keeps you on one man. Practice lets you pick any man and place, and counts for nothing. Going back to town keeps your rung until you close the page.
 - **Trick-Shot & Reload Range.** Sixty seconds of hanging gongs, thrown bottles and tin cans. A run of hits raises the multiplier and a miss resets it. Hit a can again before it lands for more points. There is a stopwatch for your draw, and every full reload is timed.
 - **Posse Ambush.** Waves of gunmen on the balconies, in the alleys and behind overturned wagons. Your belt holds 12 spare cartridges; clearing a wave adds seven and a head shot adds two. Stay behind one piece of cover too long and a man goes round your flank.
 - **Quick-Draw Sudden Death.** One hit settles each duel, and it goes on until you lose or draw early. The wind, a flapping awning and a crow will try to make you. Later on, so will a hinge and an anvil.

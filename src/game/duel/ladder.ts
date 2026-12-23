@@ -11,6 +11,7 @@ const RUNGS = LADDER.rungs.length;
  * - Climbing the last rung ends the campaign, rematch or not. The next one starts at the bottom.
  * - The rival button steps through the rungs climbed, plus the one being tried.
  * - `practice` opens all five and freezes the campaign. Switching it off goes back to the climb.
+ * - Leaving for town or another mode keeps the climb until the page is closed.
  */
 export class Ladder {
   /** The rung being fought, from 0. */
@@ -63,6 +64,12 @@ export class Ladder {
   togglePractice(): void {
     this.practice = !this.practice;
     this.goTo(this.practice ? this.rung : this.climbed);
+  }
+
+  /** The player is back from town or another mode. */
+  resume(): void {
+    this.practice = false;
+    this.goTo(this.climbed);
   }
 
   private goTo(rung: number): void {

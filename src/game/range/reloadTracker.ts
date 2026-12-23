@@ -2,8 +2,8 @@ import { REVOLVER } from '../config.ts';
 import type { Revolver } from '../weapons/revolver.ts';
 
 /**
- * Times a full reload by watching the gun: from the gate opening on six dead chambers to
- * the gate shut on six live ones. Anything short of that is not a reload and is forgotten.
+ * Times a full reload by watching the gun: from the gate opening on six spent cases to
+ * the gate shut on six live ones. A cylinder already emptied doesn't start the clock: that is half the work done. Anything short of that is not a reload and is forgotten.
  */
 export class ReloadTracker {
   /** The last full reload, in seconds; 0 before the first. */
@@ -27,7 +27,7 @@ export class ReloadTracker {
     const shut = !gateOpen && this.wasOpen;
     this.wasOpen = gateOpen;
     if (opened) {
-      this.timing = revolver.liveRounds === 0;
+      this.timing = revolver.chambers.every((chamber) => chamber === 'spent');
       this.helped = quick;
       this.elapsed = 0;
       return false;

@@ -96,3 +96,18 @@ test('clearing the last rung ends the campaign even with rematch lit', () => {
   assert.ok(ladder.summary);
   assert.equal(ladder.next, 0);
 });
+
+test('leaving for town keeps the climb and drops practice', () => {
+  const ladder = new Ladder();
+  ladder.win(1);
+  ladder.advance();
+  ladder.win(2);
+  ladder.practice = true;
+  ladder.resume();
+  assert.deepEqual([ladder.rung, ladder.climbed, ladder.practice], [2, 2, false]);
+  for (const time of [3, 4, 5]) {
+    ladder.win(time);
+    if (!ladder.summary) ladder.advance();
+  }
+  assert.equal(ladder.summary?.total, 15, 'the times from before still count');
+});

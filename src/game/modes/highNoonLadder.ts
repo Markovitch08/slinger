@@ -7,22 +7,34 @@ import type { ModeContext } from './registry.ts';
 
 const RIVALS: readonly Archetype[] = LADDER.rungs.map(({ rival }) => OUTLAWS.find(({ id }) => id === rival)!);
 
+/** Outlives the mode, so a trip to town or another mode doesn't cost the player his climb. */
+const campaign = new Ladder();
+
 /**
  * Five outlaws in five places, in order. The campaign's rules are on `Ladder`; this adds where
  * and when the player moves:
  *
  * - The next round (holster, the main button or Enter) goes to the next man's venue.
+ * - Back in town, the campaign waits: calling the next man out goes to his venue.
  * - The rival button and leaving practice go straight to the man picked. An idle player lands
  *   idle, anyone else lands ready for him.
  * - Standing down or letting go of the mouse keeps the campaign, and a win already made counts.
  * - Nothing is filed while practising. Otherwise every win can set the fastest draw.
  */
 export class HighNoonLadder extends HighNoonDuel {
-  private readonly ladder = new Ladder();
+  private readonly ladder = campaign;
 
   constructor(context: ModeContext) {
     super(context);
+    this.ladder.resume();
     this.enterPhase('idle');
+  }
+
+  override primaryAction(): void {
+    const { venue } = LADDER.rungs[this.ladder.rung]!;
+    const away = this.rules.phase === 'idle' && venue !== this.context.stage.id;
+    super.primaryAction();
+    if (away) this.moveTo(venue, true);
   }
 
   protected override cast(): void {
@@ -71,11 +83,12 @@ export class HighNoonLadder extends HighNoonDuel {
 
   override suspend(): void {
     // Whoever is next waits at his own venue, not over the last man's body.
-    if (this.rules.phase === 'result') this.ladder.advance();
+    const over = this.rules.phase === 'result';
+    if (over) this.ladder.advance();
     super.suspend();
     const { stage, travelling } = this.context;
     const { venue } = LADDER.rungs[this.ladder.rung]!;
-    if (venue !== stage.id && !travelling) this.moveTo(venue, false);
+    if (over && venue !== stage.id && !travelling) this.moveTo(venue, false);
   }
 
   /** Puts the player in front of the man on the current rung. */
