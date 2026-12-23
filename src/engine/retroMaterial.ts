@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { PALETTE, RETRO, RIM, SUN_DIRECTION } from '../game/config.ts';
+import { DEFAULT_VISUAL_STYLE, RETRO, RIM, VISUAL_STYLES } from '../game/config.ts';
 import type { VisualStyle } from '../game/config.ts';
 
 /**
@@ -13,11 +13,21 @@ export const retroUniforms = {
   uSkyDitherStrength: { value: 0.38 },
 };
 
+let skyDither = VISUAL_STYLES[DEFAULT_VISUAL_STYLE].skyDither;
+let skyDitherScale = 1;
+
+/** Dark or steep skies band sooner than a golden one, so each venue scales the style's sky dither. */
+export function setSkyDitherScale(scale: number): void {
+  skyDitherScale = scale;
+  retroUniforms.uSkyDitherStrength.value = skyDither * scale;
+}
+
 export function applyRetroStyle(style: VisualStyle): void {
   retroUniforms.uRetroEnabled.value = style.retroEnabled ? 1 : 0;
   retroUniforms.uQuantLevels.value = style.quantLevels;
   retroUniforms.uDitherStrength.value = style.dither;
-  retroUniforms.uSkyDitherStrength.value = style.skyDither;
+  skyDither = style.skyDither;
+  setSkyDitherScale(skyDitherScale);
 }
 
 const RETRO_PARS = /* glsl */ `
@@ -58,12 +68,21 @@ type ShaderLike = {
 };
 
 const rimUniforms = {
-  uRimColor: { value: new THREE.Color(PALETTE.rim) },
+  uRimColor: { value: new THREE.Color() },
   uRimStrength: { value: RIM.strength },
-  uTellColor: { value: new THREE.Color(PALETTE.tell) },
+  uTellColor: { value: new THREE.Color() },
   uTellStrength: { value: RIM.tell },
-  uRimSun: { value: new THREE.Vector3(...SUN_DIRECTION).normalize() },
+  uRimSun: { value: new THREE.Vector3(0, 0, -1) },
 };
+
+/** Matches the backlight on figures to the light they stand in. */
+export function setBacklight(
+  rim: number, tell: number, sunDirection: readonly [number, number, number],
+): void {
+  rimUniforms.uRimColor.value.set(rim);
+  rimUniforms.uTellColor.value.set(tell);
+  rimUniforms.uRimSun.value.set(...sunDirection).normalize();
+}
 
 function patch(shader: ShaderLike, variant: RetroVariant): void {
   shader.uniforms.uRetroEnabled = retroUniforms.uRetroEnabled;

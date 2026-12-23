@@ -1,9 +1,8 @@
 import * as THREE from 'three';
 import { atlas, loft, merge, tint } from '../../engine/geometry.ts';
-import { retroStandard } from '../../engine/retroMaterial.ts';
 import { REVOLVER } from '../config.ts';
 import { ATLAS } from '../heroTextures.ts';
-import type { HeroTextures } from '../heroTextures.ts';
+import type { HeroMaterials } from '../heroMaterials.ts';
 import type { Revolver } from './revolver.ts';
 
 /*
@@ -167,14 +166,6 @@ function hammerPart(): THREE.BufferGeometry {
   return tint(profile(shape, 0.0085), BLUED);
 }
 
-function heroMaterials(textures: HeroTextures) {
-  return {
-    steel: retroStandard({ map: textures.steel, roughnessMap: textures.steel, vertexColors: true, metalness: 0.92, roughness: 0.42 }),
-    brass: retroStandard({ vertexColors: true, metalness: 0.95, roughness: 0.24 }),
-    walnut: retroStandard({ map: textures.walnut, roughness: 0.42, metalness: 0 }),
-  };
-}
-
 const SPENT = new THREE.Color(0.34, 0.25, 0.17);
 const LIVE = new THREE.Color(1, 1, 1);
 const instance = new THREE.Matrix4();
@@ -185,7 +176,6 @@ export class RevolverModel {
   readonly group = new THREE.Group();
   /** Where spent cases leave the gun. */
   readonly gate = new THREE.Object3D();
-  readonly materials: ReturnType<typeof heroMaterials>;
   private readonly cylinder = new THREE.Group();
   private readonly hammer: THREE.Mesh;
   private readonly trigger: THREE.Mesh;
@@ -200,8 +190,7 @@ export class RevolverModel {
   rodPull = 0;
   private gateSwing = 0;
 
-  constructor(textures: HeroTextures) {
-    const materials = (this.materials = heroMaterials(textures));
+  constructor(materials: HeroMaterials) {
     this.cylinder.position.set(0, CYLINDER_AXIS, -(CYLINDER_BACK + CYLINDER_LENGTH));
     this.cylinder.add(new THREE.Mesh(cylinderPart(), materials.steel));
     this.rounds = new THREE.InstancedMesh(cartridgeGeometry(true), materials.brass, REVOLVER.chambers);

@@ -1,23 +1,17 @@
 import * as THREE from 'three';
 import { loft, merge } from '../engine/geometry.ts';
 import { seededRandom } from '../engine/random.ts';
-import { retroStandard, retrofy } from '../engine/retroMaterial.ts';
+import { retrofy } from '../engine/retroMaterial.ts';
 import type { Collider } from './colliders.ts';
-import type { WorldTextures } from './textures.ts';
+import type { VenuePalette } from '../game/config.ts';
 
 const BARREL_HEIGHT = 0.92;
 const BARREL_RADIUS = 0.34;
 
-/** x, y, z, turn. */
-const BARRELS = [
-  // Cover: one either side of the player's mark, and one the Regulator ducks behind.
-  [-1.15, 0, -0.6, 0.9], [1.3, 0, -0.75, 2.2], [1.64, 0, -15.4, 0.6],
-  [-4.45, 0, -1.9, 0.4], [-6.3, 0.18, -10.4, 1.3], [-5.6, 0.18, -10.55, 2.6],
-  [4.5, 0, -2.6, 2.0], [4.35, 0, -11.9, 0.9], [4.9, 0, -12.55, 2.9],
-  [-4.5, 0, -12.1, 1.9], [-4.4, 0, -20.8, 0.2], [4.6, 0, -20.6, 1.5], [4.5, 0, -32.5, 0.7],
-] as const;
-
-export function createBarrels(textures: WorldTextures): { mesh: THREE.InstancedMesh; colliders: Collider[] } {
+/** `at` lists x, y, z, turn for each barrel. */
+export function createBarrels(
+  material: THREE.Material, at: readonly (readonly [number, number, number, number])[],
+): { mesh: THREE.InstancedMesh; colliders: Collider[] } {
   const r = BARREL_RADIUS;
   const geometry = loft(
     [
@@ -29,9 +23,9 @@ export function createBarrels(textures: WorldTextures): { mesh: THREE.InstancedM
     ],
     { segments: 16, capTop: true },
   );
-  const mesh = new THREE.InstancedMesh(geometry, retroStandard({ map: textures.barrel, roughness: 0.8 }), BARRELS.length);
+  const mesh = new THREE.InstancedMesh(geometry, material, at.length);
   const matrix = new THREE.Matrix4();
-  const colliders: Collider[] = BARRELS.map(([x, y, z, turn], i) => {
+  const colliders: Collider[] = at.map(([x, y, z, turn], i) => {
     mesh.setMatrixAt(i, matrix.makeRotationY(turn).setPosition(x, y, z));
     return { shape: 'cylinder', kind: 'wood', x, z, radius: r, minY: y, maxY: y + BARREL_HEIGHT };
   });
@@ -56,7 +50,7 @@ export class Tumbleweeds {
     turn: new THREE.Quaternion(),
   }));
 
-  constructor() {
+  constructor(material: THREE.Material) {
     const random = seededRandom(15);
     const twigs: THREE.BufferGeometry[] = [];
     for (let i = 0; i < 24; i++) {
@@ -65,9 +59,7 @@ export class Tumbleweeds {
       twig.translate((random() - 0.5) * 0.12, (random() - 0.5) * 0.12, (random() - 0.5) * 0.12);
       twigs.push(twig);
     }
-    this.mesh = new THREE.InstancedMesh(
-      merge(twigs), retroStandard({ color: 0xa5814f, roughness: 1 }), this.weeds.length,
-    );
+    this.mesh = new THREE.InstancedMesh(merge(twigs), material, this.weeds.length);
     this.mesh.castShadow = true;
     this.mesh.frustumCulled = false;
     this.mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
@@ -123,11 +115,12 @@ void main() {
 const MOTE_FRAGMENT = /* glsl */ `
 varying vec2 vUv;
 varying float vAlpha;
+uniform vec3 uColor;
 #include <common>
 #include <dithering_pars_fragment>
 void main() {
   if ( dot( vUv, vUv ) > 1.0 ) discard;
-  gl_FragColor = vec4( vec3( 1.0, 0.78, 0.45 ), vAlpha * 0.6 );
+  gl_FragColor = vec4( uColor, vAlpha * 0.6 );
   #include <colorspace_fragment>
   #include <dithering_fragment>
 }`;
@@ -136,6 +129,7 @@ void main() {
 export class DustMotes {
   readonly mesh: THREE.Mesh;
   private readonly time = { value: 0 };
+  private readonly color = { value: new THREE.Vector3() };
 
   constructor(count = 260) {
     const random = seededRandom(99);
@@ -152,7 +146,7 @@ export class DustMotes {
         new THREE.ShaderMaterial({
           vertexShader: MOTE_VERTEX,
           fragmentShader: MOTE_FRAGMENT,
-          uniforms: { uTime: this.time },
+          uniforms: { uTime: this.time, uColor: this.color },
           transparent: true,
           depthWrite: false,
           blending: THREE.AdditiveBlending,
@@ -165,5 +159,9 @@ export class DustMotes {
 
   update(dt: number): void {
     this.time.value += dt;
+  }
+
+  paint(palette: VenuePalette): void {
+    this.color.value.set(...palette.motes);
   }
 }

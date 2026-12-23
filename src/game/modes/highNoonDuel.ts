@@ -1,6 +1,6 @@
 import * as THREE from 'three';
+import { disposeTree } from '../../engine/geometry.ts';
 import type { InputFrame } from '../../engine/input.ts';
-import { BELL_POSITION } from '../../world/street.ts';
 import type { SurfaceKind } from '../../world/colliders.ts';
 import { OutlawBrain } from '../ai/outlawBrain.ts';
 import { OutlawModel } from '../ai/outlawModel.ts';
@@ -81,6 +81,8 @@ export class HighNoonDuel implements GameMode {
   private rung = 0;
   /** The outlaw's place on the ladder while he is on the street. */
   private facing = 0;
+  private wins = 0;
+  private losses = 0;
   private sinceBeat = 0;
   private sinceDrip = 0;
   private verdictShown = false;
@@ -89,18 +91,18 @@ export class HighNoonDuel implements GameMode {
   constructor(context: ModeContext) {
     this.context = context;
     this.rules = new DuelRules({ onPhase: (phase) => this.enterPhase(phase), onCue: () => this.ringBell() });
-    this.outlaw = new OutlawModel(context.textures);
+    this.outlaw = new OutlawModel(context.materials);
     this.outlaw.body.position.z = -DUEL.distance;
     this.outlaw.onLand = (item, at) => {
       if (item === 'gun') context.audio.play('clatter', at, { gain: 3 });
       else context.audio.play('thudDirt', at, { gain: 0.6, rate: 1.6 });
     };
-    this.ballistics = new Ballistics(context.colliders, {
+    this.ballistics = new Ballistics(context.stage.colliders, {
       onTarget: (target, zone, point, direction) => this.onTargetHit(target, zone, point, direction),
       onSurface: (kind, point, normal) => this.onSurfaceHit(kind, point, normal),
     });
     this.gun = new GunHandler(
-      context.textures, context.audio, context.particles, context.input, context.settings,
+      context.materials, context.audio, context.particles, context.input, context.settings,
       (from, direction) => {
         this.ballistics.fire(from, direction, REVOLVER.muzzleVelocity, this.outlaw);
         this.rules.shotFired();
@@ -165,7 +167,7 @@ export class HighNoonDuel implements GameMode {
     this.rules.standDown();
   }
 
-  nextRival(): void {
+  option(): void {
     this.rung = (this.rung + 1) % OUTLAWS.length;
     const { phase } = this.rules;
     if (phase === 'idle' || phase === 'ready') this.enterPhase(phase);
@@ -177,8 +179,16 @@ export class HighNoonDuel implements GameMode {
   }
 
   private showRival(): void {
-    this.context.menu.rival = OUTLAWS[this.rung % OUTLAWS.length]!.name;
+    const { menu, records } = this.context;
+    menu.title = 'HIGH NOON';
+    menu.options = [{ id: 'rival', label: OUTLAWS[this.rung % OUTLAWS.length]!.name }];
+    menu.lines = [`Won ${this.wins}    Lost ${this.losses}`, `Fastest win ${records.time('ladder.draw')}`];
     this.context.refreshMenu();
+  }
+
+  dispose(): void {
+    disposeTree(this.outlaw.stage);
+    disposeTree(this.gun.group);
   }
 
   update(frame: InputFrame, dt: number, triggerIsClick: boolean): void {
@@ -224,11 +234,11 @@ export class HighNoonDuel implements GameMode {
 
   /** Blood loss on both sides: the light fades and the heart pounds for the player, he just drips. */
   private bleed(dt: number): void {
-    const { audio, input, particles, setDaylight } = this.context;
+    const { audio, input, particles, stage } = this.context;
     const mine = this.playerVitals;
     if (this.rules.phase === 'draw' && mine.bleeding) {
       if (mine.update(dt)) this.playerFalls('bled');
-      setDaylight(0.4 + 0.6 * mine.blood);
+      stage.daylight(0.4 + 0.6 * mine.blood);
       this.sinceBeat += dt;
       if (this.sinceBeat > WOUNDS.heartbeat * (0.6 + 0.4 * mine.blood)) {
         this.sinceBeat = 0;
@@ -257,7 +267,7 @@ export class HighNoonDuel implements GameMode {
         this.outlaw.reset();
         this.playerVitals.reset();
         this.context.input.pace = 1;
-        this.context.setDaylight(1);
+        this.context.stage.daylight(1);
         this.showRival();
         this.ballistics.clear();
         this.gun.reset();
@@ -280,29 +290,28 @@ export class HighNoonDuel implements GameMode {
     }
     input.targetFov =
       phase === 'steady' ? DESKTOP.fov.steady : phase === 'draw' || phase === 'result' ? DESKTOP.fov.duel : DESKTOP.fov.idle;
-    menu.duelLabel = DUEL_LABELS[phase];
+    menu.primary = DUEL_LABELS[phase];
     refreshMenu();
     this.describe();
   }
 
   private settle(): void {
-    const { menu } = this.context;
     this.playerVitals.reset();
     this.context.input.pace = 1;
     if (this.rules.outcome === 'win') {
-      this.context.setDaylight(1);
-      menu.wins++;
+      this.context.stage.daylight(1);
+      this.wins++;
       this.rung = this.facing + 1;
+      this.context.records.submit('ladder.draw', this.rules.decidedAt);
       this.showRival();
-      menu.bestDraw = Math.min(menu.bestDraw ?? Infinity, this.rules.decidedAt);
     } else if (this.rules.outcome === 'lose') {
-      this.context.setDaylight(0.55);
-      menu.losses++;
+      this.context.stage.daylight(0.55);
+      this.losses++;
       this.brain.win();
       this.context.input.pulse('gun', 1, 350);
       this.context.input.pulse('off', 1, 350);
     } else {
-      this.context.setDaylight(1);
+      this.context.stage.daylight(1);
       this.brain.win();
     }
   }
@@ -343,7 +352,7 @@ export class HighNoonDuel implements GameMode {
   }
 
   private ringBell(): void {
-    this.context.audio.play('bell', BELL_POSITION, { gain: 7, echo: 0.12 });
+    this.context.audio.play('bell', this.context.stage.bell, { gain: 7, echo: 0.12 });
     this.context.input.pulse('gun', 0.8, 60);
     this.context.input.pulse('off', 0.8, 60);
   }

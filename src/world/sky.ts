@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { retrofy } from '../engine/retroMaterial.ts';
-import { PALETTE, SUN_DIRECTION } from '../game/config.ts';
+import type { VenuePalette } from '../game/config.ts';
 import { loft, merge, place, tint } from '../engine/geometry.ts';
 import type { Ring } from '../engine/geometry.ts';
 import { seededRandom } from '../engine/random.ts';
@@ -19,6 +19,11 @@ uniform vec3 uZenith;
 uniform vec3 uHorizon;
 uniform vec3 uSunColor;
 uniform vec3 uSunDirection;
+uniform vec3 uHaze;
+uniform vec3 uDiscColor;
+uniform vec2 uDiscEdge;
+uniform float uClouds;
+uniform float uStars;
 varying vec3 vDirection;
 #include <common>
 #include <dithering_pars_fragment>
@@ -40,51 +45,86 @@ void main() {
 
   vec3 color = mix( uHorizon, uZenith, 1.0 - exp( -height * 3.1 ) );
   // Dusty amber band hugging the horizon, strongest on the sun's side.
-  color = mix( color, uHorizon * vec3( 1.12, 0.98, 0.82 ), exp( -height * 9.0 ) * ( 0.35 + 0.65 * toSun ) );
+  color = mix( color, uHorizon * uHaze, exp( -height * 9.0 ) * ( 0.35 + 0.65 * toSun ) );
+
+  if ( uStars > 0.0 ) {
+    // One star at most per cell of a grid wrapped round the dome, hidden by haze near the skyline.
+    vec2 grid = vec2( atan( d.x, d.z ) * 40.0, d.y * 62.0 );
+    vec2 cell = floor( grid );
+    float seed = skyHash( cell );
+    vec2 off = fract( grid ) - 0.3 - 0.4 * vec2( fract( seed * 57.0 ), fract( seed * 113.0 ) );
+    float star = step( 0.93, seed ) * smoothstep( 0.2, 0.05, length( off ) );
+    color += vec3( 0.85, 0.9, 1.0 ) * ( star * ( 0.3 + 0.7 * fract( seed * 391.0 ) ) * smoothstep( 0.06, 0.4, height ) * uStars );
+  }
 
   // Long wind-drawn cirrus lit from below.
   vec2 cloudUv = d.xz / ( height + 0.16 );
   float cloud = skyNoise( cloudUv * vec2( 0.7, 2.6 ) ) * 0.6 + skyNoise( cloudUv * vec2( 1.9, 7.0 ) + 7.0 ) * 0.4;
-  cloud = smoothstep( 0.52, 0.86, cloud ) * smoothstep( 0.03, 0.2, height ) * 0.55;
+  cloud = smoothstep( 0.52, 0.86, cloud ) * smoothstep( 0.03, 0.2, height ) * 0.55 * uClouds;
   color = mix( color, uSunColor * 0.95, cloud * ( 0.4 + 0.6 * toSun ) );
 
   color += uSunColor * ( pow( toSun, 9.0 ) * 0.2 + pow( toSun, 90.0 ) * 0.42 );
-  color = mix( color, vec3( 1.0, 0.93, 0.74 ), smoothstep( 0.99925, 0.99965, toSun ) );
+  color = mix( color, uDiscColor, smoothstep( uDiscEdge.x, uDiscEdge.y, toSun ) );
 
   gl_FragColor = vec4( color, 1.0 );
   #include <colorspace_fragment>
   #include <dithering_fragment>
 }`;
 
-export function createSky(): THREE.Mesh {
-  const material = retrofy(
-    new THREE.ShaderMaterial({
-      vertexShader: VERTEX,
-      fragmentShader: FRAGMENT,
-      uniforms: {
-        uZenith: { value: new THREE.Color(PALETTE.zenith) },
-        uHorizon: { value: new THREE.Color(PALETTE.horizon) },
-        uSunColor: { value: new THREE.Color(PALETTE.sun) },
-        uSunDirection: { value: new THREE.Vector3(...SUN_DIRECTION).normalize() },
-      },
-      side: THREE.BackSide,
-      depthWrite: false,
-      toneMapped: false,
-    }),
-    'sky',
-  );
-  const sky = new THREE.Mesh(new THREE.SphereGeometry(10, 32, 20), material);
-  sky.frustumCulled = false;
-  // After all opaque geometry, so only uncovered pixels pay for it.
-  sky.renderOrder = 10;
-  return sky;
+/** The dome is built once; each venue only repaints it. */
+export class Sky {
+  readonly mesh: THREE.Mesh;
+  private readonly uniforms = {
+    uZenith: { value: new THREE.Color() },
+    uHorizon: { value: new THREE.Color() },
+    uSunColor: { value: new THREE.Color() },
+    uSunDirection: { value: new THREE.Vector3() },
+    uHaze: { value: new THREE.Vector3() },
+    uDiscColor: { value: new THREE.Vector3() },
+    /** Cosines of the disc's soft rim. */
+    uDiscEdge: { value: new THREE.Vector2() },
+    uClouds: { value: 1 },
+    uStars: { value: 0 },
+  };
+
+  constructor() {
+    const material = retrofy(
+      new THREE.ShaderMaterial({
+        vertexShader: VERTEX,
+        fragmentShader: FRAGMENT,
+        uniforms: this.uniforms,
+        side: THREE.BackSide,
+        depthWrite: false,
+        toneMapped: false,
+      }),
+      'sky',
+    );
+    this.mesh = new THREE.Mesh(new THREE.SphereGeometry(10, 32, 20), material);
+    this.mesh.frustumCulled = false;
+    // After all opaque geometry, so only uncovered pixels pay for it.
+    this.mesh.renderOrder = 10;
+  }
+
+  paint(palette: VenuePalette): void {
+    const u = this.uniforms;
+    const spread = palette.disc.size ** 2;
+    u.uZenith.value.set(palette.zenith);
+    u.uHorizon.value.set(palette.horizon);
+    u.uSunColor.value.set(palette.sun);
+    u.uSunDirection.value.set(...palette.sunDirection).normalize();
+    u.uHaze.value.set(...palette.haze);
+    u.uDiscColor.value.set(...palette.disc.color);
+    u.uDiscEdge.value.set(1 - spread * 0.00075, 1 - spread * 0.00035);
+    u.uClouds.value = palette.clouds;
+    u.uStars.value = palette.stars;
+  }
 }
 
 /** Sandstone buttes: flat silhouettes hazed by hand, beyond the reach of scene fog. */
-export function createMesas(): THREE.Mesh {
+export function createMesas(material: THREE.Material, palette: VenuePalette): THREE.Mesh {
   const random = seededRandom(91);
-  const near = new THREE.Color(0xa8603c);
-  const far = new THREE.Color(PALETTE.horizon);
+  const near = new THREE.Color(palette.mesa);
+  const far = new THREE.Color(palette.horizon);
   const shade = new THREE.Color();
   const parts: THREE.BufferGeometry[] = [];
   const buttes = [
@@ -115,9 +155,6 @@ export function createMesas(): THREE.Mesh {
     }
     parts.push(place(butte, x, 0, z, 0, random() * 3));
   }
-  const material = retrofy(
-    new THREE.MeshBasicMaterial({ vertexColors: true, fog: false, toneMapped: false }),
-  );
   const mesh = new THREE.Mesh(merge(parts), material);
   mesh.matrixAutoUpdate = false;
   return mesh;

@@ -29,6 +29,17 @@ export function merge(parts: THREE.BufferGeometry[]): THREE.BufferGeometry {
   return merged;
 }
 
+/** Takes an object out of the scene and frees its GPU buffers. Materials and textures are shared, so they stay. */
+export function disposeTree(root: THREE.Object3D): void {
+  root.removeFromParent();
+  root.traverse((object) => {
+    if (!(object instanceof THREE.Mesh)) return;
+    (object.geometry as THREE.BufferGeometry).dispose();
+    if (object instanceof THREE.InstancedMesh) object.dispose();
+    if (object instanceof THREE.SkinnedMesh) object.skeleton.dispose();
+  });
+}
+
 /**
  * Box whose UVs are measured in metres, so every board in town shares one texel
  * density. `vertical` turns the grain upright.

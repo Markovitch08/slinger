@@ -86,7 +86,6 @@ export const AUDIO = {
 } as const;
 
 export const RENDER = {
-  exposure: 1.12,
   shadowMapSize: 2048,
   near: 0.03,
   far: 700,
@@ -410,15 +409,60 @@ export const OUTLAWS: readonly Archetype[] = [
   },
 ];
 
-/** Direction from the street towards the sun: low, behind the outlaw, off to his left. */
-export const SUN_DIRECTION = [0.32, 0.36, -0.88] as const;
+export type VenueId =
+  | 'mainStreet' | 'dryGulch' | 'railCrossing' | 'saloonPorch' | 'lanternAlley' | 'range' | 'ambush';
 
-export const PALETTE = {
-  sun: 0xffb469,
-  horizon: 0xe9a467,
-  fog: 0xdf9c66,
-  zenith: 0x4c6f96,
-  rim: 0xffa24d,
-  /** Glint on the outlaw's hands and revolver. */
-  tell: 0xffd9a0,
-} as const;
+type Triple = readonly [number, number, number];
+
+/** Everything that sets the light and mood of a venue. Triples are linear RGB. */
+export interface VenuePalette {
+  readonly zenith: number;
+  readonly horizon: number;
+  /** Multiplies the horizon colour in the band just above the skyline. */
+  readonly haze: Triple;
+  readonly fog: number;
+  readonly fogNear: number;
+  readonly fogFar: number;
+  /** Colour of the one directional light, and of its glow in the sky. It may be a moon. */
+  readonly sun: number;
+  readonly sunIntensity: number;
+  /** From the street towards the light. */
+  readonly sunDirection: Triple;
+  readonly disc: { readonly size: number; readonly color: Triple };
+  /** 0 clear .. 1 as at golden hour. */
+  readonly clouds: number;
+  /** 0 none .. 1 a clear desert night. */
+  readonly stars: number;
+  readonly mesa: number;
+  readonly motes: Triple;
+  /** Ambient light, and the ground colour it bounces off. */
+  readonly environment: number;
+  readonly bounce: number;
+  readonly exposure: number;
+  /** Backlight on figures, and the glint on the outlaw's hands and revolver. */
+  readonly rim: number;
+  readonly tell: number;
+  /** Multiplies the visual style's sky dither. */
+  readonly skyDither: number;
+}
+
+const GOLDEN_HOUR: VenuePalette = {
+  zenith: 0x4c6f96, horizon: 0xe9a467, haze: [1.12, 0.98, 0.82],
+  fog: 0xdf9c66, fogNear: 26, fogFar: 340,
+  // Low, behind the outlaw, off to his left.
+  sun: 0xffb469, sunIntensity: 6.2, sunDirection: [0.32, 0.36, -0.88],
+  disc: { size: 1, color: [1, 0.93, 0.74] }, clouds: 1, stars: 0,
+  mesa: 0xa8603c, motes: [1, 0.78, 0.45],
+  environment: 1.45, bounce: 0x9a8066, exposure: 1.12,
+  rim: 0xffa24d, tell: 0xffd9a0, skyDither: 1,
+};
+
+export const VENUES: Record<VenueId, { readonly name: string; readonly palette: VenuePalette }> = {
+  mainStreet: { name: 'Main Street', palette: GOLDEN_HOUR },
+  dryGulch: { name: 'Dry Canyon Gulch', palette: GOLDEN_HOUR },
+  railCrossing: { name: 'Dusk Rail Crossing', palette: GOLDEN_HOUR },
+  saloonPorch: { name: 'Saloon Porch', palette: GOLDEN_HOUR },
+  lanternAlley: { name: 'Midnight Lantern Alley', palette: GOLDEN_HOUR },
+  range: { name: 'Shooting Gallery', palette: GOLDEN_HOUR },
+  ambush: { name: 'Ambush on Main Street', palette: GOLDEN_HOUR },
+};

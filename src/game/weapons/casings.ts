@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import type { AudioEngine } from '../../engine/audio.ts';
-import { floorHeightAt } from '../../world/street.ts';
+import { ground } from '../../world/ground.ts';
 import { CASING } from '../config.ts';
 import { cartridgeGeometry } from './revolverModel.ts';
 
@@ -48,6 +48,14 @@ export class Casings {
     }
   }
 
+  clear(): void {
+    for (let i = 0; i < COUNT; i++) {
+      this.casings[i]!.active = false;
+      this.mesh.setMatrixAt(i, HIDDEN);
+    }
+    this.mesh.instanceMatrix.needsUpdate = true;
+  }
+
   drop(from: THREE.Object3D): void {
     const casing = this.casings[this.next]!;
     this.next = (this.next + 1) % COUNT;
@@ -73,7 +81,7 @@ export class Casings {
       casing.velocity.y -= CASING.gravity * dt;
       casing.position.addScaledVector(casing.velocity, dt);
       casing.rotation.premultiply(spinStep.setFromAxisAngle(casing.axis, (CASING.spin / (1 + casing.bounces * 1.6)) * dt));
-      const floor = floorHeightAt(casing.position.x, casing.position.z) + REST_HEIGHT;
+      const floor = ground.floorAt(casing.position.x, casing.position.z) + REST_HEIGHT;
       if (casing.position.y < floor && casing.velocity.y < 0) {
         casing.position.y = floor;
         // Every bounce rings, each quieter and a little higher than the last.

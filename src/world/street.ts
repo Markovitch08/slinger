@@ -2,23 +2,25 @@ import * as THREE from 'three';
 import { loft, merge, place, tint, worldBox } from '../engine/geometry.ts';
 import type { Ring } from '../engine/geometry.ts';
 import { seededRandom } from '../engine/random.ts';
-import { retroStandard, retrofy } from '../engine/retroMaterial.ts';
 import { boxCollider } from './colliders.ts';
 import type { Collider, SurfaceKind } from './colliders.ts';
 import { signRect } from './textures.ts';
-import type { SignName, WorldTextures } from './textures.ts';
+import type { WorldMaterials } from './materials.ts';
+import type { SignName } from './textures.ts';
 
-type Batch = 'planks' | 'adobe' | 'shingles' | 'signs' | 'glass' | 'glow' | 'dirt' | 'iron';
+export type Batch = 'planks' | 'adobe' | 'shingles' | 'signs' | 'glass' | 'glow' | 'dirt' | 'iron';
 
 const STREET_HALF = 5;
 const WALK_WIDTH = 1.9;
 const FRONT = STREET_HALF + WALK_WIDTH;
 const WALK_HEIGHT = 0.18;
+const RAIL_X = STREET_HALF - 0.55;
+const TROUGH_X = STREET_HALF - 0.6;
 
 /** Where the clock bell hangs; the audio cue plays from here. */
 export const BELL_POSITION = new THREE.Vector3(-8.5, 11.2, -57);
 
-interface BoxOptions {
+export interface BoxOptions {
   tint?: THREE.ColorRepresentation;
   vertical?: boolean;
   /** Surface for bullets; omit for trim too thin to matter. */
@@ -28,7 +30,7 @@ interface BoxOptions {
   rz?: number;
 }
 
-interface Storefront {
+export interface Storefront {
   /** -1 is the left side of the street, 1 the right. */
   side: -1 | 1;
   /** Near and far ends along the street. */
@@ -60,7 +62,7 @@ const FRONTS: readonly Storefront[] = [
  * Collects geometry into one bucket per material and emits a single mesh for each,
  * so the entire town costs a handful of draw calls.
  */
-class TownBuilder {
+export class TownBuilder {
   readonly colliders: Collider[] = [];
   private readonly batches = new Map<Batch, THREE.BufferGeometry[]>();
 
@@ -99,7 +101,7 @@ class TownBuilder {
   }
 }
 
-function addWindow(
+export function addWindow(
   town: TownBuilder, side: number, x: number, y: number, z: number,
   width: number, height: number, trim: number, lit: boolean,
 ): void {
@@ -150,7 +152,7 @@ function addDoor(town: TownBuilder, spec: Storefront, x: number, z: number, floo
   }
 }
 
-function addStorefront(town: TownBuilder, spec: Storefront): void {
+export function addStorefront(town: TownBuilder, spec: Storefront): void {
   const { side, from, to, height, trim } = spec;
   const width = from - to;
   const zMid = (from + to) / 2;
@@ -247,7 +249,7 @@ function addStorefront(town: TownBuilder, spec: Storefront): void {
   }
 }
 
-function addWaterTower(town: TownBuilder, x: number, z: number): void {
+export function addWaterTower(town: TownBuilder, x: number, z: number): void {
   const legs = 6.2;
   for (const sx of [-1, 1]) {
     for (const sz of [-1, 1]) {
@@ -306,8 +308,7 @@ function addChurch(town: TownBuilder, x: number, z: number): void {
   town.box('planks', 1.4, 2.6, 0.1, x, 1.3, z + 2.45, { tint: 0x6e4a34, vertical: true });
 }
 
-function addHitchingRail(town: TownBuilder, side: number, z: number, length: number): void {
-  const x = side * (STREET_HALF - 0.55);
+export function addHitchingRail(town: TownBuilder, x: number, z: number, length: number): void {
   const color = { tint: 0xa58a6e } as const;
   for (const s of [-1, 0, 1]) {
     town.box('planks', 0.13, 1.1, 0.13, x, 0.55, z + (s * length) / 2, { ...color, vertical: true, solid: 'wood' });
@@ -317,8 +318,7 @@ function addHitchingRail(town: TownBuilder, side: number, z: number, length: num
   town.colliders.push(boxCollider('wood', 0.12, 0.12, length + 0.5, x, 1.0, z));
 }
 
-function addTrough(town: TownBuilder, side: number, z: number): void {
-  const x = side * (STREET_HALF - 0.6);
+export function addTrough(town: TownBuilder, x: number, z: number): void {
   const t = { tint: 0x8d745c } as const;
   town.box('planks', 0.06, 0.45, 1.9, x - 0.28, 0.3, z, { ...t, solid: 'wood' });
   town.box('planks', 0.06, 0.45, 1.9, x + 0.28, 0.3, z, { ...t, solid: 'wood' });
@@ -327,7 +327,7 @@ function addTrough(town: TownBuilder, side: number, z: number): void {
   town.box('glass', 0.5, 0.02, 1.84, x, 0.42, z);
 }
 
-function addWagonWheel(town: TownBuilder, x: number, z: number, side: number): void {
+export function addWagonWheel(town: TownBuilder, x: number, z: number, side: number): void {
   const parts: THREE.BufferGeometry[] = [new THREE.TorusGeometry(0.55, 0.04, 6, 20)];
   parts.push(new THREE.CylinderGeometry(0.09, 0.09, 0.2, 8).rotateX(Math.PI / 2));
   for (let i = 0; i < 6; i++) {
@@ -384,11 +384,11 @@ function addGround(town: TownBuilder): void {
 }
 
 export interface Street {
-  readonly group: THREE.Group;
+  readonly meshes: readonly THREE.Mesh[];
   readonly colliders: readonly Collider[];
 }
 
-export function createStreet(textures: WorldTextures): Street {
+export function createStreet(materials: WorldMaterials): Street {
   const town = new TownBuilder();
   addGround(town);
 
@@ -396,11 +396,11 @@ export function createStreet(textures: WorldTextures): Street {
 
   addWaterTower(town, 10.2, -27);
   addChurch(town, BELL_POSITION.x, BELL_POSITION.z - 1);
-  addHitchingRail(town, -1, -4.2, 3.2);
-  addHitchingRail(town, 1, -8.6, 3);
-  addHitchingRail(town, -1, -17.4, 2.6);
-  addTrough(town, 1, -4.6);
-  addTrough(town, -1, -24.5);
+  addHitchingRail(town, -RAIL_X, -4.2, 3.2);
+  addHitchingRail(town, RAIL_X, -8.6, 3);
+  addHitchingRail(town, -RAIL_X, -17.4, 2.6);
+  addTrough(town, TROUGH_X, -4.6);
+  addTrough(town, -TROUGH_X, -24.5);
   addWagonWheel(town, -FRONT + 0.32, -13.2, -1);
   addWagonWheel(town, FRONT - 0.32, -14.2, 1);
   // Crates: x, height of the base, z, size, turn.
@@ -411,20 +411,5 @@ export function createStreet(textures: WorldTextures): Street {
     town.box('planks', size, size, size, x, base + size / 2, z, { ry: turn, tint: 0xb79a76, solid: 'wood' });
   }
 
-  const standard = (params: THREE.MeshStandardMaterialParameters) =>
-    retroStandard({ vertexColors: true, roughness: 0.92, metalness: 0, ...params });
-  const group = new THREE.Group();
-  group.add(
-    ...town.build({
-      planks: standard({ map: textures.planks }),
-      adobe: standard({ map: textures.adobe, roughness: 0.97 }),
-      shingles: standard({ map: textures.shingles }),
-      signs: standard({ map: textures.signs, roughness: 0.8 }),
-      dirt: standard({ map: textures.dirt, roughness: 1 }),
-      glass: standard({ color: 0x2b3338, roughness: 0.12, metalness: 0.55 }),
-      iron: standard({ roughness: 0.42, metalness: 0.85 }),
-      glow: retrofy(new THREE.MeshBasicMaterial({ vertexColors: true })),
-    }),
-  );
-  return { group, colliders: town.colliders };
+  return { meshes: town.build(materials), colliders: town.colliders };
 }

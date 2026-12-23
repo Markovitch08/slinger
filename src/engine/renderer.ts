@@ -1,5 +1,4 @@
 import * as THREE from 'three';
-import { RENDER } from '../game/config.ts';
 import type { VisualStyle } from '../game/config.ts';
 
 /**
@@ -14,7 +13,6 @@ export function createRenderer(canvas: HTMLCanvasElement): THREE.WebGLRenderer {
   });
   renderer.outputColorSpace = THREE.SRGBColorSpace;
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
-  renderer.toneMappingExposure = RENDER.exposure;
   renderer.shadowMap.enabled = true;
   renderer.shadowMap.type = THREE.PCFShadowMap;
   renderer.shadowMap.autoUpdate = false;

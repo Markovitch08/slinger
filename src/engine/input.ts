@@ -66,7 +66,8 @@ export interface InputFrame {
 
 /** What the player can bump into and stand on. */
 export interface Terrain {
-  readonly obstacles: readonly Collider[];
+  readonly colliders: readonly Collider[];
+  readonly bounds?: { readonly x: number; readonly zMin: number; readonly zMax: number };
   floorAt(x: number, z: number): number;
 }
 
@@ -130,7 +131,7 @@ export class InputManager {
   targetFov: number = DESKTOP.fov.idle;
   /** Share of normal walking speed, e.g. after a leg wound. */
   pace = 1;
-  terrain: Terrain = { obstacles: [], floorAt: () => 0 };
+  terrain: Terrain = { colliders: [], floorAt: () => 0 };
   private readonly renderer: THREE.WebGLRenderer;
   private readonly camera: THREE.PerspectiveCamera;
   private readonly desktop: DesktopInput;
@@ -162,6 +163,17 @@ export class InputManager {
       camera.position.set(0, PLAYER.eyeHeight, 0);
       camera.scale.set(1, 1, 1);
     });
+  }
+
+  /** Puts the player back on the mark, facing down the street, at a normal walk. */
+  toMark(): void {
+    this.pace = 1;
+    this.targetFov = DESKTOP.fov.idle;
+    if (this.renderer.xr.isPresenting) this.recentre = true;
+    else {
+      this.rig.position.set(0, this.terrain.floorAt(0, 0), 0);
+      this.desktop.yaw = this.desktop.pitch = 0;
+    }
   }
 
   /** Buzzes the controller; a no-op on desktop. */
@@ -281,7 +293,7 @@ export class InputManager {
     move.set(frame.moveX, 0, -frame.moveZ).clampLength(0, 1).applyAxisAngle(UP, euler.y);
     const slow = 1 - this.crouch * (1 - PLAYER.crouchSpeedFactor);
     move.multiplyScalar(PLAYER.walkSpeed * this.pace * slow * dt);
-    const { x, zMin, zMax } = PLAYER.bounds;
+    const { x, zMin, zMax } = this.terrain.bounds ?? PLAYER.bounds;
     move.x = limitStep(frame.headPosition.x, move.x, -x, x);
     move.z = limitStep(frame.headPosition.z, move.z, zMin, zMax);
     this.slide(frame.feet, move, floor);
@@ -293,9 +305,9 @@ export class InputManager {
 
   /** Shortens a step so the player slides around barrels and posts instead of through them. */
   private slide(at: THREE.Vector3, step: THREE.Vector3, floor: number): void {
-    const { obstacles } = this.terrain;
-    for (let i = 0; i < obstacles.length; i++) {
-      const c = obstacles[i]!;
+    const { colliders } = this.terrain;
+    for (let i = 0; i < colliders.length; i++) {
+      const c = colliders[i]!;
       if (c.maxY < floor + 0.25 || c.minY > floor + 1.1) continue; // step over it, or walk under
       const x = at.x + step.x;
       const z = at.z + step.z;

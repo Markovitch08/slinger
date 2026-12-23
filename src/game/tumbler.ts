@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { floorHeightAt } from '../world/street.ts';
+import { ground } from '../world/ground.ts';
 
 export interface TumbleTuning {
   readonly gravity: number;
@@ -57,7 +57,7 @@ export class Tumbler {
     object.quaternion.premultiply(step.setFromAxisAngle(this.axis, this.spin * dt));
     // After the first touch it starts to settle onto its side.
     if (this.hits > 0) object.quaternion.slerp(this.rest, 1 - Math.exp(-5 * this.hits * dt));
-    const floor = floorHeightAt(object.position.x, object.position.z) + this.clearance;
+    const floor = ground.floorAt(object.position.x, object.position.z) + this.clearance;
     if (object.position.y > floor || velocity.y > 0) return false;
     object.position.y = floor;
     velocity.set(velocity.x * tuning.friction, -velocity.y * tuning.bounce, velocity.z * tuning.friction);

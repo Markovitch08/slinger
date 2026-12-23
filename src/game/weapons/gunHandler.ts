@@ -3,10 +3,9 @@ import type { AudioEngine } from '../../engine/audio.ts';
 import type { InputFrame, InputManager } from '../../engine/input.ts';
 import { merge, tint } from '../../engine/geometry.ts';
 import type { Particles } from '../../engine/particles.ts';
-import { retroStandard, retrofy } from '../../engine/retroMaterial.ts';
 import type { Settings } from '../../engine/settings.ts';
 import { DUEL, FAN, NERVE, RECOIL, RELOAD, REVOLVER } from '../config.ts';
-import type { HeroTextures } from '../heroTextures.ts';
+import type { HeroMaterials } from '../heroMaterials.ts';
 import { Casings } from './casings.ts';
 import { Nerve } from './nerve.ts';
 import { OffHand } from './offHand.ts';
@@ -83,7 +82,7 @@ export class GunHandler {
   private desktopWork: 'rest' | 'rod' | 'gate' = 'rest';
 
   constructor(
-    textures: HeroTextures, audio: AudioEngine, particles: Particles,
+    materials: HeroMaterials, audio: AudioEngine, particles: Particles,
     input: InputManager, settings: Settings, onFire: FireListener,
   ) {
     this.audio = audio;
@@ -91,9 +90,9 @@ export class GunHandler {
     this.input = input;
     this.settings = settings;
     this.onFire = onFire;
-    this.model = new RevolverModel(textures);
-    this.casings = new Casings(this.model.materials.brass, audio);
-    const leather = retroStandard({ map: textures.outlaw, vertexColors: true, roughness: 0.72, side: THREE.DoubleSide });
+    this.model = new RevolverModel(materials);
+    this.casings = new Casings(materials.brass, audio);
+    const { leather } = materials;
     const glove = gloveGeometry();
     this.gunGlove = new THREE.Mesh(glove, leather);
     this.offGlove = new THREE.Mesh(glove, leather);
@@ -103,7 +102,7 @@ export class GunHandler {
       mesh.castShadow = mesh.receiveShadow = true;
     }
     // Cartridges held between the fingers of the off hand.
-    this.palm = new THREE.InstancedMesh(cartridgeGeometry(true), this.model.materials.brass, RELOAD.handful);
+    this.palm = new THREE.InstancedMesh(cartridgeGeometry(true), materials.brass, RELOAD.handful);
     this.palm.frustumCulled = false;
     this.palm.visible = false;
     for (let i = 0; i < RELOAD.handful; i++) {
@@ -114,7 +113,7 @@ export class GunHandler {
         tint(new THREE.CircleGeometry(1, 12), 0x2a1710),
         tint(new THREE.CircleGeometry(0.62, 12).translate(0, 0, 0.01), 0xffe9bd),
       ]),
-      retrofy(new THREE.MeshBasicMaterial({ vertexColors: true, depthTest: false, transparent: true, toneMapped: false, fog: false })),
+      materials.aimDot,
     );
     this.aimDot.renderOrder = 40;
     this.aimDot.visible = false;
@@ -133,6 +132,11 @@ export class GunHandler {
     this.quickReloading = this.wounded = false;
     this.climb = this.drift = 0;
     this.model.sync(this.revolver);
+  }
+
+  /** Sweeps up spent brass, for a change of scene. */
+  clearBrass(): void {
+    this.casings.clear();
   }
 
   /** A bullet struck the gun hand: the gun is knocked off line and the hammer falls to safe. */

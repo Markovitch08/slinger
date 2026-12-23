@@ -1,13 +1,12 @@
 import * as THREE from 'three';
 import { atlas, loft, merge, tint } from '../../engine/geometry.ts';
 import type { Ring } from '../../engine/geometry.ts';
-import { retroStandard } from '../../engine/retroMaterial.ts';
 import { segmentCapsule, segmentSphere } from '../ballistics.ts';
 import type { HitZone, Target, TargetHit } from '../ballistics.ts';
 import { BALLISTICS, LOOSE, OUTLAW } from '../config.ts';
 import type { Outfit } from '../config.ts';
 import { ATLAS } from '../heroTextures.ts';
-import type { HeroTextures } from '../heroTextures.ts';
+import type { HeroMaterials } from '../heroMaterials.ts';
 import { Tumbler } from '../tumbler.ts';
 import { bakedRevolver } from '../weapons/revolverModel.ts';
 import type { OutlawExpression } from './outlawBrain.ts';
@@ -348,10 +347,7 @@ export class OutlawModel implements Target {
   private clock = 0;
   private gait = 0;
 
-  constructor(textures: HeroTextures) {
-    const material = retroStandard(
-      { map: textures.outlaw, vertexColors: true, roughness: 0.88, side: THREE.DoubleSide }, 'rim',
-    );
+  constructor(materials: HeroMaterials) {
     this.bones = BONES.map(([name]) => {
       const bone = new THREE.Bone();
       bone.name = name;
@@ -366,7 +362,7 @@ export class OutlawModel implements Target {
     });
     const figure = bodyGeometry();
     this.dyeBody = dyeable(figure);
-    const mesh = new THREE.SkinnedMesh(figure, material);
+    const mesh = new THREE.SkinnedMesh(figure, materials.outlaw);
     mesh.add(this.bones[0]!);
     mesh.updateMatrixWorld(true);
     mesh.bind(new THREE.Skeleton(this.bones));
@@ -375,13 +371,11 @@ export class OutlawModel implements Target {
 
     const felt = hatGeometry();
     this.dyeHat = dyeable(felt);
-    this.hat = new THREE.Mesh(felt, material);
+    this.hat = new THREE.Mesh(felt, materials.outlaw);
     this.hat.castShadow = true;
     const iron = bakedRevolver();
     iron.setAttribute('aTell', new THREE.BufferAttribute(new Float32Array(iron.getAttribute('position').count).fill(1), 1));
-    this.gun = new THREE.Mesh(
-      iron, retroStandard({ vertexColors: true, map: textures.steel, metalness: 0.75, roughness: 0.36 }, 'rim'),
-    );
+    this.gun = new THREE.Mesh(iron, materials.outlawGun);
     this.gun.castShadow = true;
     this.muzzle.position.set(0, 0.078, -0.23);
     this.gun.add(this.muzzle);
