@@ -1,12 +1,23 @@
 # Slinger
 
-A one-on-one high noon revolver duel in the browser. It runs in VR on a Meta Quest 3 and on desktop with a mouse and keyboard. Every texture, model and sound is generated in code, so there are no asset files to download.
+A Wild West revolver game in the browser: a five-duel ladder, a shooting gallery, a posse to hold off, and sudden death. It runs in VR on a Meta Quest 3 and on desktop with a mouse and keyboard. Every texture, model and sound is generated in code, so there are no asset files to download.
 
 Built with TypeScript, Vite and Three.js 0.187.
 
 ## Play
 
 Live build: https://markovitch08.github.io/slinger/
+
+The board between the saloon's porch posts picks the mode. The chalkboard beside it follows you everywhere and has a button back to town.
+
+- **High Noon Ladder.** Five outlaws in five places, from golden hour on Main Street to midnight in Lantern Alley. Win and you move on; lose and you face the same man again. Rematch keeps you on one man. Practice lets you pick any man and place, and counts for nothing.
+- **Trick-Shot & Reload Range.** Sixty seconds of hanging gongs, thrown bottles and tin cans. A run of hits raises the multiplier and a miss resets it. Hit a can again before it lands for more points. There is a stopwatch for your draw, and every full reload is timed.
+- **Posse Ambush.** Waves of gunmen on the balconies, in the alleys and behind overturned wagons. Your belt holds 12 spare cartridges; clearing a wave adds seven and a head shot adds two. Stay behind one piece of cover too long and a man goes round your flank.
+- **Quick-Draw Sudden Death.** One hit settles each duel, and it goes on until you lose or draw early. The wind, a flapping awning and a crow will try to make you. Later on, so will a hinge and an anvil.
+
+Best times and scores are saved in your browser, apart from your settings.
+
+### Duels
 
 Put your hand on your holster, wait for the church bell, then draw. Moving off early with the gun is a foul. Five outlaws wait in turn, and each gives himself away differently before the bell. A real tell holds until it rings; a feint lets go again.
 
@@ -18,13 +29,13 @@ Put your hand on your holster, wait for the church bell, then draw. Moving off e
 | Mad Abel, the Fanner | Rocking, shoulder drop | Shoulder, rocking | Fans threes from the hip, low |
 | Colter Kane, the Regulator | A late shoulder drop | Twitch, breath, bow | Pairs at heart and head, then ducks behind a barrel |
 
-Beat all five and they come back quicker. Losing gives you a rematch with the same man.
-
 A shot to the head or heart ends it. Shooting the gun out of his hand makes him surrender. Belly, arm and leg wounds stagger him, spoil his aim and bleed him out, and the same goes for you. Duck behind the barrels or lean around a porch post for cover. Holding the gun up for more than about three seconds makes your arm shake; lower it or get behind cover to steady it.
+
+### Controls
 
 | | Quest 3 | Desktop |
 | --- | --- | --- |
-| Start or rematch | B / Y, or the chalkboard | Enter, or the chalkboard |
+| Start, next round or rematch | B / Y, or the chalkboard | Enter, or the chalkboard |
 | Hand on holster | Lower your gun hand to your hip | Hold right mouse or H |
 | Draw | Squeeze grip at the hip and lift | Let go of right mouse or H |
 | Cock the hammer | Gun-hand thumbstick down | C or scroll wheel |
@@ -41,9 +52,9 @@ A shot to the head or heart ends it. Shooting the gun out of his hand makes him 
 | Steady your arm | Point the gun down, or take cover | Hold right mouse or H, or take cover |
 | Use the chalkboard | Point and pull the trigger | Aim and left click |
 
-After a round, putting your hand back on the holster starts the next one. Letting go of the grip returns the gun to the holster.
+After a duel, putting your hand back on the holster starts the next one. Letting go of the grip returns the gun to the holster.
 
-The chalkboard to your left sets the visual style, hammer mode (Manual or Cock & Fire), gun hand, reload (By Hand or Quick) and which rival you face. It also shows the commit and time of the build you are running, so you can check from the headset that a deploy has gone live.
+The chalkboard to your left sets the visual style, hammer mode (Manual or Cock & Fire), gun hand, reload (By Hand or Quick) and the options of the mode you are in. It also shows the commit and time of the build you are running, so you can check from the headset that a deploy has gone live.
 
 ## Develop
 
@@ -57,8 +68,8 @@ npm run dev
 Tuning values, including the shader and resolution presets, live in `src/game/config.ts`.
 
 - `src/engine/`: renderer, retro shader, input, XR session, audio, particles
-- `src/game/`: config, revolver, ballistics, duel rules, outlaw, modes registry
-- `src/world/`: street, sky, props, lighting, chalkboard
+- `src/game/`: config, revolver, ballistics, duel rules, outlaw, records, and the modes with their registry
+- `src/world/`: the stage and its venues, sky, props, lighting, boards
 
 ## Deploy
 
