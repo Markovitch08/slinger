@@ -238,6 +238,35 @@ const recipes = {
     }
     return out;
   },
+  /** Plate iron on a chain: a hard strike, then clashing overtones that die from the top down. */
+  gong: () =>
+    render(2.6, (o) => {
+      burst(o, 0, 0.9, 0.006, 11000, 4000, 1200);
+      for (const [ratio, gain, decay] of [
+        [1, 0.7, 0.85], [1.58, 0.6, 0.6], [2.24, 0.55, 0.42], [2.92, 0.4, 0.28], [4.15, 0.3, 0.16], [5.4, 0.2, 0.08],
+      ] as const) {
+        tone(o, 0, 620 * ratio, gain, decay);
+        tone(o, 0, 620 * ratio * 1.006, gain * 0.5, decay);
+      }
+    }, 0.85),
+  /** A bottle bursting, then the pieces coming down. */
+  glass: () =>
+    render(0.9, (o) => {
+      burst(o, 0, 1.3, 0.014, 15000, 7000, 2500);
+      burst(o, 0.01, 0.5, 0.09, 13000, 8000, 4500);
+      for (let i = 0; i < 26; i++) {
+        const at = 0.01 + random() ** 1.6 * 0.6;
+        tone(o, at, 2900 + random() * 5200, 0.5 * (1 - at) * random(), 0.012 + random() * 0.035);
+      }
+    }, 0.8),
+  /** An empty can: thin, boxy and gone at once. */
+  tin: () =>
+    render(0.34, (o) => {
+      burst(o, 0, 0.9, 0.007, 9000, 3000, 900);
+      for (const [freq, gain, decay] of [[840, 0.7, 0.05], [1370, 0.6, 0.04], [2210, 0.5, 0.03], [3480, 0.3, 0.018]] as const) {
+        tone(o, 0, freq, gain, decay, freq * 0.96);
+      }
+    }, 0.75),
 } satisfies Record<string, () => Float32Array>;
 
 export type SoundName = keyof typeof recipes;

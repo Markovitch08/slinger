@@ -1,5 +1,6 @@
 import type { VenueId } from '../../game/config.ts';
 import { buildMainStreet } from './mainStreet.ts';
+import { buildRange } from './range.ts';
 import type { VenueBuilder } from './types.ts';
 
 export const VENUE_BUILDERS: Record<VenueId, VenueBuilder> = {
@@ -8,6 +9,6 @@ export const VENUE_BUILDERS: Record<VenueId, VenueBuilder> = {
   railCrossing: buildMainStreet,
   saloonPorch: buildMainStreet,
   lanternAlley: buildMainStreet,
-  range: buildMainStreet,
+  range: buildRange,
   ambush: buildMainStreet,
 };
