@@ -455,12 +455,63 @@ const GOLDEN_HOUR: VenuePalette = {
   rim: 0xffa24d, tell: 0xffd9a0, skyDither: 1,
 };
 
+/*
+ * skyDither, measured: grain averages out to the smooth gradient when strength x
+ * RETRO.ditherSpread is exactly one level. Subtle sits just under that and Heavy just over,
+ * so the best shared scale is a little above 1 whatever the sky. More brings the bands back.
+ */
+
+/** Late, hot afternoon: a high bleached sun and bone-pale haze. */
+const BONE_HAZE: VenuePalette = {
+  zenith: 0x5c86a8, horizon: 0xeedab4, haze: [1.03, 1, 0.93],
+  fog: 0xead4ac, fogNear: 17, fogFar: 150,
+  sun: 0xffe2b4, sunIntensity: 5.6, sunDirection: [0.42, 0.8, -0.5],
+  disc: { size: 0.8, color: [1, 0.98, 0.9] }, clouds: 0.4, stars: 0,
+  mesa: 0xc08e68, motes: [1, 0.86, 0.6],
+  environment: 1.2, bounce: 0xb39a78, exposure: 0.98,
+  rim: 0xffdfae, tell: 0xfff0cc, skyDither: 1.02,
+};
+
+/** The sun is under the hills: violet overhead, embers along the line. */
+const EMBER_DUSK: VenuePalette = {
+  zenith: 0x3a3a70, horizon: 0xcf7c5e, haze: [1.2, 0.88, 0.62],
+  fog: 0xb27068, fogNear: 17, fogFar: 140,
+  sun: 0xff9f74, sunIntensity: 2.6, sunDirection: [-0.34, 0.2, -0.92],
+  // Too small to see: only its glow is left.
+  disc: { size: 0.03, color: [1, 0.55, 0.3] }, clouds: 0.8, stars: 0.3,
+  mesa: 0x59345a, motes: [0.7, 0.42, 0.34],
+  environment: 1.5, bounce: 0x5c4650, exposure: 1.15,
+  rim: 0xff8a5c, tell: 0xffc79e, skyDither: 1.04,
+};
+
+/** Just after sunset, from under a roof: the west is still pale, the porch is lamplit. */
+const LAST_LIGHT: VenuePalette = {
+  zenith: 0x36507e, horizon: 0xeaa98c, haze: [1.1, 0.92, 0.78],
+  fog: 0xd99a84, fogNear: 17, fogFar: 130,
+  sun: 0xffab8a, sunIntensity: 1.7, sunDirection: [0.62, 0.26, -0.74],
+  disc: { size: 0.03, color: [1, 0.72, 0.5] }, clouds: 0.7, stars: 0.1,
+  mesa: 0x7c4c5c, motes: [0.9, 0.6, 0.42],
+  environment: 1.3, bounce: 0x6e5a58, exposure: 1.1,
+  rim: 0xffa480, tell: 0xffd2a8, skyDither: 1.04,
+};
+
+/** Moonlight. No channel of the sky falls under half a level of Heavy Retro, where dither would clip. */
+const MOONLIT: VenuePalette = {
+  zenith: 0x0e1830, horizon: 0x2c4068, haze: [1.1, 1.06, 1],
+  fog: 0x22314f, fogNear: 22, fogFar: 150,
+  sun: 0x9fbcf0, sunIntensity: 1.5, sunDirection: [-0.3, 0.78, -0.5],
+  disc: { size: 2.2, color: [0.86, 0.92, 1] }, clouds: 0.12, stars: 1,
+  mesa: 0x141d36, motes: [0.3, 0.36, 0.5],
+  environment: 2.6, bounce: 0x2a3040, exposure: 1.15,
+  rim: 0x8fb4ff, tell: 0xffc88a, skyDither: 1.02,
+};
+
 export const VENUES: Record<VenueId, { readonly name: string; readonly palette: VenuePalette }> = {
   mainStreet: { name: 'Main Street', palette: GOLDEN_HOUR },
-  dryGulch: { name: 'Dry Canyon Gulch', palette: GOLDEN_HOUR },
-  railCrossing: { name: 'Dusk Rail Crossing', palette: GOLDEN_HOUR },
-  saloonPorch: { name: 'Saloon Porch', palette: GOLDEN_HOUR },
-  lanternAlley: { name: 'Midnight Lantern Alley', palette: GOLDEN_HOUR },
+  dryGulch: { name: 'Dry Canyon Gulch', palette: BONE_HAZE },
+  railCrossing: { name: 'Dusk Rail Crossing', palette: EMBER_DUSK },
+  saloonPorch: { name: 'Saloon Porch', palette: LAST_LIGHT },
+  lanternAlley: { name: 'Midnight Lantern Alley', palette: MOONLIT },
   // The sun is over the shooter's right shoulder, so it falls full on the targets.
   range: {
     name: 'Shooting Gallery',
