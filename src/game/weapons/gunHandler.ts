@@ -46,6 +46,8 @@ export class GunHandler {
   sheltered = false;
   /** Set by the duel: a wound that spoils the player's aim. */
   wounded = false;
+  /** Cartridges left on the belt. Every loading, by hand or quick, takes from here. */
+  spare = Infinity;
   private readonly model: RevolverModel;
   private readonly casings: Casings;
   private readonly offHand = new OffHand();
@@ -157,6 +159,7 @@ export class GunHandler {
 
     const usable = this.drawn && frame.presented > 0.85;
     if (frame.source === 'xr') {
+      this.offHand.stock = this.spare;
       this.offHand.update(frame, frame.gunHand.position, this.aim, this.drawn, this.revolver.gateOpen, dt);
       if (this.offHand.palmed) {
         this.play('insert', 0.4, 1.4);
@@ -384,7 +387,8 @@ export class GunHandler {
     }
     if (this.offHand.offering || (frame.load && this.reloadTimer === 0)) {
       this.desktopWork = 'gate';
-      if (this.revolver.load()) {
+      if (this.spare > 0 && this.revolver.load()) {
+        this.spare--;
         if (this.offHand.offering) this.offHand.spend();
         this.thumbIn();
       }
@@ -412,7 +416,7 @@ export class GunHandler {
 
   private quickStep(): void {
     this.pendingShot = -1;
-    const step = this.revolver.reloadStep();
+    const step = this.revolver.reloadStep(this.spare > 0);
     if (step === null || step === 'closeGate') this.quickReloading = false;
     if (step === null) return;
     this.reloadTimer = REVOLVER.quickReloadStep;
@@ -422,6 +426,7 @@ export class GunHandler {
       this.play('rod', 0.6, 1.2);
       this.desktopWork = 'rod';
     } else if (step === 'insert') {
+      this.spare--;
       this.play('insert', 0.9, 1);
       this.desktopWork = 'gate';
     } else this.play('gate', 0.9, step === 'openGate' ? 1 : 0.88);

@@ -13,6 +13,8 @@ const inverse = new THREE.Quaternion();
 export class OffHand {
   /** Cartridges in the palm. */
   rounds = 0;
+  /** Cartridges left on the belt: a handful can't be more than that. */
+  stock = Infinity;
   /** How far the ejector rod is being pulled back, in metres. */
   rodPull = 0;
   /** True for the one frame each of these happens. */
@@ -65,8 +67,8 @@ export class OffHand {
       this.holdingRod = false;
     } else if (grabbed) {
       if (frame.offHand.position.distanceTo(frame.pouch.position) < HOLSTER.pouch.radius) {
-        this.rounds = RELOAD.handful;
-        this.palmed = true;
+        this.rounds = Math.min(RELOAD.handful, this.stock);
+        this.palmed = this.rounds > 0;
       } else if (drawn && gateOpen && local.distanceTo(GUN_POINTS.rod) < RELOAD.rodReach) {
         this.holdingRod = true;
         this.grabbedAt = local.z;

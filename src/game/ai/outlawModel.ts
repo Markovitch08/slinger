@@ -8,6 +8,7 @@ import type { Outfit } from '../config.ts';
 import { ATLAS } from '../heroTextures.ts';
 import type { HeroMaterials } from '../heroMaterials.ts';
 import { Tumbler } from '../tumbler.ts';
+import { ground } from '../../world/ground.ts';
 import { bakedRevolver } from '../weapons/revolverModel.ts';
 import type { OutlawExpression } from './outlawBrain.ts';
 
@@ -316,6 +317,8 @@ const ZONES: readonly Zone[] = [
   { zone: 'leg', from: 'shinL', to: 'shinL', radius: 0.07, fromOffset: NONE, toOffset: [0, -0.42, 0] },
 ];
 
+const groundFloor = (x: number, z: number) => ground.floorAt(x, z);
+
 const THIGH = 0.43;
 const SHIN = 0.5; // knee to the ground, boot included
 
@@ -330,6 +333,8 @@ export class OutlawModel implements Target {
   readonly muzzle = new THREE.Object3D();
   /** His hat or revolver has hit the ground. */
   onLand: (item: 'hat' | 'gun', at: THREE.Vector3) => void = () => {};
+  /** How far below level he has to point, in radians, when he stands above his mark. */
+  tilt = 0;
   private readonly bones: THREE.Bone[];
   /** Euler angles for each bone, packed xyz. A typed array keeps the per-frame blend allocation-free. */
   private readonly angles = new Float64Array(BONES.length * 3);
@@ -382,6 +387,16 @@ export class OutlawModel implements Target {
     this.body.add(mesh);
     this.stage.add(this.body);
     this.reset();
+  }
+
+  /**
+   * Sets him down anywhere, already square to `face`. `floorAt` is for what gets shot off him:
+   * leave it out unless his floor hangs over another. His `x` comes from the expression as ever.
+   */
+  stand(at: THREE.Vector3, face: THREE.Vector3, floorAt?: (x: number, z: number) => number): void {
+    this.body.position.copy(at);
+    this.body.rotation.y = Math.atan2(face.x - at.x, face.z - at.z);
+    this.hatFlight.floorAt = this.gunFlight.floorAt = floorAt ?? groundFloor;
   }
 
   private bone(name: BoneName): THREE.Bone {
@@ -477,6 +492,8 @@ export class OutlawModel implements Target {
     this.apply(POSES.grab);
     weight[0] = expression.aim;
     this.apply(expression.hip ? POSES.hip : POSES.aim);
+    angles[BONE_INDEX.upperArmR * 3]! += this.tilt * expression.aim;
+    angles[BONE_INDEX.head * 3]! += this.tilt * 0.7 * alive;
     angles[BONE_INDEX.upperArmR * 3]! -= expression.recoil * (expression.hip ? 0.12 : 0.4);
     angles[BONE_INDEX.handR * 3]! -= expression.recoil * 0.3;
     // The off hand slaps the hammer back between fanned shots.

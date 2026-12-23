@@ -16,6 +16,8 @@ const step = new THREE.Quaternion();
 /** Throws an object into the scene, spins it, bounces it and lets it come to rest. */
 export class Tumbler {
   flying = false;
+  /** What it lands on. Swapped for a man on a balcony, whose floor hangs over another. */
+  floorAt: (x: number, z: number) => number = (x, z) => ground.floorAt(x, z);
   private readonly velocity = new THREE.Vector3();
   private readonly axis = new THREE.Vector3();
   private readonly rest: THREE.Quaternion;
@@ -57,7 +59,7 @@ export class Tumbler {
     object.quaternion.premultiply(step.setFromAxisAngle(this.axis, this.spin * dt));
     // After the first touch it starts to settle onto its side.
     if (this.hits > 0) object.quaternion.slerp(this.rest, 1 - Math.exp(-5 * this.hits * dt));
-    const floor = ground.floorAt(object.position.x, object.position.z) + this.clearance;
+    const floor = this.floorAt(object.position.x, object.position.z) + this.clearance;
     if (object.position.y > floor || velocity.y > 0) return false;
     object.position.y = floor;
     velocity.set(velocity.x * tuning.friction, -velocity.y * tuning.bounce, velocity.z * tuning.friction);

@@ -18,6 +18,11 @@ export class Vitals {
     this.rate += rate;
   }
 
+  /** Bound up: what is lost stays lost, but no more goes. */
+  staunch(): void {
+    this.rate = 0;
+  }
+
   /** Returns true on the frame the blood runs out. */
   update(dt: number): boolean {
     if (this.rate === 0 || this.blood <= 0) return false;

@@ -471,7 +471,19 @@ export const VENUES: Record<VenueId, { readonly name: string; readonly palette: 
       sun: 0xffc58a, sunIntensity: 5.4, sunDirection: [0.52, 0.46, 0.72], exposure: 1.05,
     },
   },
-  ambush: { name: 'Ambush on Main Street', palette: GOLDEN_HOUR },
+  ambush: {
+    name: 'Ambush on Main Street',
+    palette: {
+      zenith: 0x4c5276, horizon: 0xe08a54, haze: [1.14, 0.88, 0.7],
+      fog: 0xc47a52, fogNear: 24, fogFar: 260,
+      // Almost down beyond the hotel: long shadows across the street, and the men rimmed against them.
+      sun: 0xff9656, sunIntensity: 7, sunDirection: [0.5, 0.24, -0.6],
+      disc: { size: 1.35, color: [1, 0.55, 0.3] }, clouds: 1, stars: 0,
+      mesa: 0x7e3c2e, motes: [1, 0.55, 0.3],
+      environment: 2, bounce: 0x9a8474, exposure: 1.3,
+      rim: 0xff7f3e, tell: 0xffc48a, skyDither: 1.1,
+    },
+  },
 };
 
 /** The trick-shot range. Targets are fanned out so that none hides another from the player's mark. */
@@ -532,4 +544,48 @@ export const RANGE = {
   board: { x: 3.25, y: 2, z: -7, turn: -0.43, width: 1.9 },
   /** How long the news of a best reload stays up. */
   newsTime: 2.4,
+} as const;
+
+/** Posse Ambush. Waves count from 1; `pace` multiplies the men's timings and shrinks as they get keener. */
+export const POSSE = {
+  /** Most men on the street at once, and most with a gun coming up or levelled. */
+  pool: 4,
+  aiming: 2,
+  wave: { men: 3, moreMen: 1, mostMen: 12, together: 2, posts: 4, breather: 6, firstWait: 2.5 },
+  pace: { step: 0.94, least: 0.62 },
+  /** Metres a shot can stray at the player. */
+  stray: { first: 0.6, step: 0.9, least: 0.2 },
+  /** Between one man going down and the next stepping up. */
+  arrival: { min: 0.6, max: 1.8 },
+  hide: { min: 1.2, max: 3.0 },
+  /** Hat or barrel showing, then coming up, then on the mark. The three never add up to less than `fair`. */
+  tell: 0.85, rise: 0.4, aim: 0.75, fair: 1.25,
+  /** How much of him shows during the tell: 0 hidden, 1 right up. */
+  peek: 0.34,
+  followUp: 0.55,
+  secondShot: 0.35,
+  lower: 0.4,
+  /** Pinned for this much longer after a wound or a hat shot off. */
+  shy: 2,
+  sink: { time: 1.4, depth: 0.45, wait: 1 },
+  tellSound: { gain: 5, rate: 0.8 },
+  camp: {
+    /** Hidden this long within `radius` of one spot brings a man round the side. */
+    time: 8, radius: 1.1, again: 6,
+    /** Eyes lower than this above the floor count as hiding. */
+    low: 1.2,
+    /** The flanker shows himself for this many times as long before he shoots. */
+    warning: 2, walk: 1.3,
+  },
+  brass: { belt: 12, wave: 7, headshot: 2 },
+  /** Share of a duel's bleeding, since the fight goes on: a gut wound leaves 12 seconds. */
+  bleed: 0.42,
+  score: {
+    head: 100, heart: 75, bled: 50,
+    /** Added for a man this far off, and for one dropped the moment he shows. */
+    range: 50, rangeAt: 20, speed: 50, speedWithin: 3,
+    wave: 100,
+  },
+  /** Seconds between redraws of the chalkboard while the numbers move. */
+  chalk: 0.4,
 } as const;
