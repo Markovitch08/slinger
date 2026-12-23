@@ -158,11 +158,11 @@ export function segmentCollider(
   return entry[0]!;
 }
 
-export type HitZone = 'head' | 'hat' | 'heart' | 'gut' | 'gunHand' | 'arm' | 'leg';
+export type HitZone = 'head' | 'hat' | 'heart' | 'gut' | 'gunHand' | 'arm' | 'leg' | 'prop';
 
-/** A person who can be shot. Zones move with the body and live in world space. */
+/** Anything that can be shot. Zones move with the body and live in world space. */
 export interface Target {
-  readonly name: 'player' | 'outlaw';
+  readonly name: 'player' | 'outlaw' | 'prop';
   /** Index of the first zone hit, with the segment fraction written to `out.t`. */
   intersect(a: THREE.Vector3, d: THREE.Vector3, out: TargetHit): boolean;
 }
@@ -170,6 +170,47 @@ export interface Target {
 export interface TargetHit {
   t: number;
   zone: HitZone;
+}
+
+/** Many targets behind one: a bullet fired at the set strikes whichever member it meets first. */
+export class TargetSet implements Target {
+  /** The member hit by the last `intersect`, or null. Read it inside `onTarget`. */
+  struck: Target | null = null;
+  private readonly members: Target[] = [];
+  private readonly trial: TargetHit = { t: 0, zone: 'prop' };
+
+  /** Answers for the member struck, so listeners can tell a man from a bottle. */
+  get name(): Target['name'] {
+    return this.struck ? this.struck.name : 'prop';
+  }
+
+  add(target: Target): void {
+    if (!this.members.includes(target)) this.members.push(target);
+  }
+
+  remove(target: Target): void {
+    const at = this.members.indexOf(target);
+    if (at >= 0) this.members.splice(at, 1);
+    if (this.struck === target) this.struck = null;
+  }
+
+  clear(): void {
+    this.members.length = 0;
+    this.struck = null;
+  }
+
+  intersect(a: THREE.Vector3, d: THREE.Vector3, out: TargetHit): boolean {
+    const { members, trial } = this;
+    this.struck = null;
+    for (let i = 0; i < members.length; i++) {
+      const member = members[i]!;
+      if (!member.intersect(a, d, trial) || (this.struck && trial.t >= out.t)) continue;
+      this.struck = member;
+      out.t = trial.t;
+      out.zone = trial.zone;
+    }
+    return this.struck !== null;
+  }
 }
 
 export interface BallisticsEvents {
@@ -195,8 +236,8 @@ const hit: TargetHit = { t: 0, zone: 'heart' };
 /** Flying bullets, swept against targets and the town so nothing tunnels at any frame rate. */
 export class Ballistics {
   private readonly bullets: Bullet[] = [];
-  private readonly colliders: readonly Collider[];
-  private readonly packed: Float64Array;
+  private colliders: readonly Collider[];
+  private packed: Float64Array;
   private readonly events: BallisticsEvents;
 
   constructor(colliders: readonly Collider[], events: BallisticsEvents, capacity = 12) {
@@ -220,6 +261,13 @@ export class Ballistics {
     bullet.target = target;
     bullet.position.copy(origin);
     bullet.velocity.copy(aim).normalize().multiplyScalar(speed);
+  }
+
+  /** Swaps the world being shot at. Bullets still flying through the old one are dropped. */
+  setColliders(colliders: readonly Collider[]): void {
+    this.colliders = colliders;
+    this.packed = pack(colliders);
+    this.clear();
   }
 
   /** Whether nothing solid stands between two points. */

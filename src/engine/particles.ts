@@ -156,6 +156,15 @@ export class Particles {
     }
   }
 
+  /** Drops every puff and spark at once. */
+  clear(): void {
+    this.life.fill(0);
+    (this.centre.array as Float32Array).fill(0);
+    this.centre.needsUpdate = true;
+    this.next = this.alive = 0;
+    this.mesh.visible = false;
+  }
+
   update(dt: number): void {
     if (this.alive === 0) {
       this.mesh.visible = false;

@@ -80,6 +80,11 @@ export const XR = {
   gunPitchDeg: 0,
 } as const;
 
+export const AUDIO = {
+  /** Seconds a loop takes to fade when stopped: long enough not to click. */
+  loopFade: 0.12,
+} as const;
+
 export const RENDER = {
   exposure: 1.12,
   shadowMapSize: 2048,

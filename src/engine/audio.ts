@@ -1,6 +1,7 @@
 import type * as THREE from 'three';
 import { SAMPLE_RATE, synthesizeAll } from './foley.ts';
 import type { SoundName } from './foley.ts';
+import { AUDIO } from '../game/config.ts';
 
 interface Voice {
   gain: GainNode;
@@ -20,12 +21,85 @@ export interface PlayOptions {
 
 const DEFAULTS: PlayOptions = {};
 
+export type LoopOptions = Pick<PlayOptions, 'gain' | 'rate'>;
+
+export interface LoopHandle {
+  readonly stopped: boolean;
+  /** Fades out, then frees its nodes. Safe to call twice, or before the audio is unlocked. */
+  stop(): void;
+}
+
+/** One repeating sound at a fixed spot. Waits in silence until the audio is unlocked. */
+class Loop implements LoopHandle {
+  readonly name: SoundName;
+  stopped = false;
+  private readonly at: THREE.Vector3;
+  private readonly options: LoopOptions;
+  private readonly onStop: (loop: Loop) => void;
+  private source: AudioBufferSourceNode | null = null;
+  private level: GainNode | null = null;
+
+  constructor(name: SoundName, at: THREE.Vector3, options: LoopOptions, onStop: (loop: Loop) => void) {
+    this.name = name;
+    this.at = at.clone();
+    this.options = options;
+    this.onStop = onStop;
+  }
+
+  start(context: AudioContext, buffer: AudioBuffer, out: AudioNode): void {
+    const source = (this.source = context.createBufferSource());
+    source.buffer = buffer;
+    source.loop = true;
+    source.playbackRate.value = this.options.rate ?? 1;
+    const level = (this.level = context.createGain());
+    level.gain.value = this.options.gain ?? 1;
+    const panner = createPanner(context);
+    panner.positionX.value = this.at.x;
+    panner.positionY.value = this.at.y;
+    panner.positionZ.value = this.at.z;
+    source.connect(level).connect(panner).connect(out);
+    source.onended = () => {
+      source.disconnect();
+      level.disconnect();
+      panner.disconnect();
+    };
+    source.start();
+  }
+
+  stop(): void {
+    if (this.stopped) return;
+    this.stopped = true;
+    this.onStop(this);
+    if (!this.source || !this.level) return;
+    const now = this.source.context.currentTime;
+    const { gain } = this.level;
+    gain.setValueAtTime(gain.value, now);
+    gain.linearRampToValueAtTime(0, now + AUDIO.loopFade);
+    this.source.stop(now + AUDIO.loopFade);
+  }
+}
+
+function createPanner(context: AudioContext): PannerNode {
+  const panner = context.createPanner();
+  panner.panningModel = 'HRTF';
+  panner.distanceModel = 'inverse';
+  panner.refDistance = 2.5;
+  panner.rolloffFactor = 0.7;
+  return panner;
+}
+
 export class AudioEngine {
   private readonly samples = synthesizeAll();
   private context: AudioContext | null = null;
   private readonly buffers = new Map<SoundName, AudioBuffer>();
   private readonly voices: Voice[] = [];
   private nextVoice = 0;
+  private master: AudioNode | null = null;
+  /** One-shots sounding or still waiting on their delay. */
+  private readonly sounding = new Set<AudioBufferSourceNode>();
+  private readonly loops = new Set<Loop>();
+  private readonly finished = (event: Event) => this.sounding.delete(event.target as AudioBufferSourceNode);
+  private readonly forget = (loop: Loop) => this.loops.delete(loop);
 
   /** Browsers only allow sound after a user gesture; safe to call on every one. */
   unlock(): void {
@@ -46,6 +120,7 @@ export class AudioEngine {
     master.ratio.value = 5;
     master.attack.value = 0.002;
     master.connect(context.destination);
+    this.master = master;
 
     // Slap-back off the false fronts: two delays feeding back through a low-pass.
     const echoIn = context.createGain();
@@ -68,16 +143,13 @@ export class AudioEngine {
     for (let i = 0; i < VOICES; i++) {
       const gain = context.createGain();
       const echo = context.createGain();
-      const panner = context.createPanner();
-      panner.panningModel = 'HRTF';
-      panner.distanceModel = 'inverse';
-      panner.refDistance = 2.5;
-      panner.rolloffFactor = 0.7;
+      const panner = createPanner(context);
       gain.connect(panner).connect(master);
       gain.connect(echo).connect(echoIn);
       this.voices.push({ gain, panner, echo });
     }
     this.startWind(context, master);
+    for (const loop of this.loops) loop.start(context, this.buffers.get(loop.name)!, master);
   }
 
   private startWind(context: AudioContext, master: AudioNode): void {
@@ -140,6 +212,26 @@ export class AudioEngine {
     source.buffer = this.buffers.get(name)!;
     source.playbackRate.value = options.rate ?? 1;
     source.connect(voice.gain);
+    source.onended = this.finished;
+    this.sounding.add(source);
     source.start(context.currentTime + (options.delay ?? 0));
+  }
+
+  /** Repeats a sound from one spot until stopped. Asked for early, it starts on unlock. */
+  loop(name: SoundName, at: THREE.Vector3, options: LoopOptions = DEFAULTS): LoopHandle {
+    const loop = new Loop(name, at, options, this.forget);
+    this.loops.add(loop);
+    if (this.context && this.master) loop.start(this.context, this.buffers.get(name)!, this.master);
+    return loop;
+  }
+
+  /** Silences everything but the wind, including sounds still waiting on a delay. */
+  stopAll(): void {
+    for (const source of this.sounding) {
+      source.stop();
+      source.disconnect();
+    }
+    this.sounding.clear();
+    for (const loop of this.loops) loop.stop();
   }
 }
